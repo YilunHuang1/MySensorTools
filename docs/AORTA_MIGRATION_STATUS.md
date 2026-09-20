@@ -213,3 +213,66 @@ frames at 20.76 Hz; all six checks passed (exit 0). The existing old UWB timeout
 remained in the report as non-blocking reference information. No service restart,
 fault clearing, or ranging-control operation was performed. Device report:
 `reports/smoke_test_report_20260917_145526.json`.
+
+
+## IMU runtime tuning follow-up (2026-09-20)
+
+The independently copied `imu/imu_reg_tools` folder now includes `imu_reg_tool`,
+a client for the running SPI owner's tuning interface. It covers independent ODRs,
+full scales, accel LPF2, gyro LPF1/HPF, readback and saved-configuration restore.
+The old direct-SPI `imu_diag` remains an offline tool.
+
+- Driver integration baseline: remote master `d58507ce79`, in a separate
+  `vita-robot` worktree/branch. Private driver source is not copied here.
+- 141 configuration/failure cases and copied-folder CLI/socket/save/restore tests
+  pass on macOS and natively on 199 S100 (GCC 11, ARM64).
+- The actual Imu/VQF code passes simulated-SPI integration under ASan/UBSan on
+  Linux x86_64 and S100 ARM64: scaling, 50/100 Hz cadence, draining old samples
+  before acknowledgement, rollback, and finite attitude.
+- The ARM64 IMU library builds with the production Bazel target.
+- 199's existing `locomotion.service` is unchanged (PID 17641 during validation).
+  The deployed release is still `85ef4703b`; its runtime tuning endpoint is absent.
+  **Real-chip online changes and walking comparison remain unverified.** Initial
+  driver deployment requires compatibility checks and one service restart;
+  subsequent tuning is designed to keep the service running.
+
+See the folder README for commands, filter settling and the distinction between
+chip ODR and driver/VQF cadence. These test results do not establish the cause of
+walking drift or certify a parameter combination for walking.
+
+## IMU startup configuration selected (2026-09-20)
+
+The selected workflow is now a startup parameter file followed by a locomotion
+restart for each experiment. The earlier runtime socket client is experimental
+and is not required for this workflow. See `imu/imu_reg_tools/STARTUP_CONFIG_GUIDE.md`.
+
+- The full ARM64 locomotion executable built successfully on kaifa in
+  `ubuntu-dev-yilun`, using the exact 199 release source tree `85ef4703b` plus
+  the IMU changes. No Mac Docker build was used.
+- Configuration unit cases and actual Imu/VQF simulated-SPI integration passed
+  ASan/UBSan on the development machine, including ignored writes/readback
+  mismatch, scaling, sampling cadence and invalid configuration failures.
+- The ARM64 configuration validator ran successfully on 199. This validator
+  reads files only; it does not access SPI or apply parameters.
+- Candidate locomotion SHA256:
+  `0e8abd259b771d1c9bb32e4d26524c85cf905e663d7dce031d347df86ea8fdae`.
+- Candidate staged under `/tmp/imu-startup-candidate-20260920` on 199; SHA256
+  matches the development-machine artifact. The device dynamic loader resolved
+  all required libraries with the service's library paths. The production binary
+  remains unchanged (`13db8f4a1655a6bcc1e408f7975f5fd9531795edae1b49141a5def63123b6b0f`),
+  and locomotion remained active with PID 825178 during this check.
+- Following the operator's confirmation that 199 was lying down and stationary,
+  the candidate was deployed and 13 hardware configurations passed register
+  readback plus 200-frame static checks each (2600 frames). These cover independent
+  52 Hz settings, 208/416 Hz, accel 2/8 g, gyro 125/1000 dps, LPF2 divisor 10,
+  gyro LPF1 FTYPE 6, HPF 0.065 Hz, combined 833 Hz/16 g/4000 dps, and baseline restore.
+- Original-binary rollback was exercised with another 200-frame check, followed
+  by candidate reinstall and 200 final frames. Final defaults: 104 Hz, 4 g,
+  250 dps, optional filters off. Final mean gravity magnitude was 1.013482 g;
+  service active at 2026-09-20 17:51:08 CST, PID 1107287.
+- Backup on 199: `/app_param/imu/backups/20260920-1745`. No walking command was
+  sent; walking stability, calibrated angular-rate accuracy and full filter
+  frequency response remain unverified. Physical coverage is the listed matrix,
+  not every possible combination.
+- Complete deployment guide and binary/tool attachments:
+  https://vitadynamics.feishu.cn/docx/CcYGd4UhSoAgORxbHdxcy0i4nue

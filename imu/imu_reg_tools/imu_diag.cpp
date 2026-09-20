@@ -119,7 +119,7 @@ static uint8_t reg_read(uint8_t reg) {
     tr.len           = 2;
     tr.speed_hz      = kSpiSpeed;
     tr.bits_per_word = kSpiBits;
-    if (ioctl(spi_fd, SPI_IOC_MESSAGE(1), &tr) < 0) {
+    if (ioctl(spi_fd, SPI_IOC_MESSAGE(1), &tr) != 2) {
         fprintf(stderr, COLOR_RED "SPI transfer error for reg 0x%02X\n" COLOR_RESET, reg);
         return 0xFF;
     }
@@ -136,7 +136,7 @@ static bool reg_write(uint8_t reg, uint8_t val) {
     tr.len           = 2;
     tr.speed_hz      = kSpiSpeed;
     tr.bits_per_word = kSpiBits;
-    if (ioctl(spi_fd, SPI_IOC_MESSAGE(1), &tr) < 0) {
+    if (ioctl(spi_fd, SPI_IOC_MESSAGE(1), &tr) != 2) {
         fprintf(stderr, COLOR_RED "SPI write error for reg 0x%02X: %s\n" COLOR_RESET,
                 reg, strerror(errno));
         return false;
@@ -284,6 +284,68 @@ static bool set_gyro_range(int range_dps) {
     if (!reg_write_verify(REG_CTRL2_G, new_value)) return false;
     printf(COLOR_GREEN "  Range updated and verified.\n" COLOR_RESET);
     return true;
+}
+
+// ODR occupies only bits 7:4; preserve full scale and LPF configuration.
+static int odr_code(int hz) {
+    switch (hz) {
+        case 52: return 3;
+        case 104: return 4;
+        case 208: return 5;
+        case 416: return 6;
+        case 833: return 7;
+        default: return -1;
+    }
+}
+
+static bool read_odr_config(uint8_t& accel, uint8_t& gyro) {
+    accel = reg_read(REG_CTRL1_XL);
+    gyro = reg_read(REG_CTRL2_G);
+    if ((accel >> 4) > 10 || (gyro >> 4) > 10 || (accel & 1)) {
+        fprintf(stderr, "Invalid CTRL1_XL/CTRL2_G readback; refusing ODR operation\n");
+        return false;
+    }
+    return true;
+}
+
+static bool print_odr_config() {
+    uint8_t accel, gyro;
+    if (!read_odr_config(accel, gyro)) return false;
+    const char* rates[] = {"off", "12.5", "26", "52", "104", "208",
+                           "416", "833", "1667", "3333", "6667"};
+    printf("  Accel ODR: %s Hz, CTRL1_XL=0x%02X, range=±%dg\n",
+           rates[accel >> 4], accel, accel_range_from_ctrl(accel));
+    printf("  Gyro ODR:  %s Hz, CTRL2_G=0x%02X, range=±%d dps\n",
+           rates[gyro >> 4], gyro, gyro_range_from_ctrl(gyro));
+    return true;
+}
+
+static bool set_odr(const std::string& target, int hz) {
+    const int code = odr_code(hz);
+    if (code < 0 || (target != "accel" && target != "gyro" && target != "both")) {
+        fprintf(stderr, "ODR requires accel|gyro|both and 52|104|208|416|833 Hz\n");
+        return false;
+    }
+    uint8_t accel, gyro;
+    if (!read_odr_config(accel, gyro)) return false;
+    const bool change_accel = target != "gyro";
+    const bool change_gyro = target != "accel";
+    bool ok = true;
+    if (change_accel)
+        ok = reg_write_verify(REG_CTRL1_XL, (accel & 0x0F) | (code << 4));
+    if (ok && change_gyro)
+        ok = reg_write_verify(REG_CTRL2_G, (gyro & 0x0F) | (code << 4));
+    if (!ok) {
+        // A paired change must not leave just one sensor at the requested ODR.
+        bool restored = true;
+        if (change_accel) restored = reg_write_verify(REG_CTRL1_XL, accel) && restored;
+        if (change_gyro) restored = reg_write_verify(REG_CTRL2_G, gyro) && restored;
+        fprintf(stderr, "%s\n", restored ? "ODR update failed; original settings restored."
+                                          : "ODR update failed; ROLLBACK FAILED. Reinitialize before use.");
+        return false;
+    }
+    printf("  ODR updated and verified (register readback, not measured sample rate).\n");
+    return print_odr_config();
 }
 
 static bool restore_default_config() {
@@ -625,10 +687,12 @@ static void print_usage(const char* program) {
         "  %s <spi_dev> range show               查看当前量程\n"
         "  %s <spi_dev> range accel <2|4|8|16>\n"
         "  %s <spi_dev> range gyro <125|250|500|1000|2000|4000>\n"
+        "  %s <spi_dev> odr show                 查看芯片 ODR\n"
+        "  %s <spi_dev> odr <accel|gyro|both> <52|104|208|416|833>\n"
         "  %s <spi_dev> restore                  恢复机器人默认配置\n"
         "\n"
-        "修改寄存器前必须停止 imu_node/lowlevel_service，避免并发访问 SPI。\n",
-        program, program, program, program, program);
+        "修改寄存器前必须停止持有 SPI 的服务（如 locomotion/lowlevel_service）。\n",
+        program, program, program, program, program, program, program);
 }
 
 static bool command_device_check() {
@@ -661,6 +725,27 @@ int main(int argc, char* argv[]) {
     signal(SIGINT, sig_handler);
 
     if (!spi_open(spi_dev)) return 1;
+
+    if (argc >= 3 && strcmp(argv[2], "odr") == 0) {
+        if (argc == 4 && strcmp(argv[3], "show") == 0) {
+            bool ok = command_device_check() && print_odr_config();
+            close(spi_fd);
+            return ok ? 0 : 1;
+        }
+        int hz = 0;
+        if (argc != 5 || !parse_int(argv[4], hz) || odr_code(hz) < 0 ||
+            (strcmp(argv[3], "accel") != 0 && strcmp(argv[3], "gyro") != 0 &&
+             strcmp(argv[3], "both") != 0)) {
+            print_usage(argv[0]);
+            close(spi_fd);
+            return 2;
+        }
+        if (!command_device_check()) { close(spi_fd); return 1; }
+        printf("Warning: stop the SPI-owning service before changing ODR.\n");
+        bool ok = set_odr(argv[3], hz);
+        close(spi_fd);
+        return ok ? 0 : 1;
+    }
 
     if (argc >= 3 && strcmp(argv[2], "range") == 0) {
         if (argc == 4 && strcmp(argv[3], "show") == 0) {
