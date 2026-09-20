@@ -1,5 +1,15 @@
 # IMU 参数工具
 
+直接读芯片配置：`imu_read`（默认 `/dev/spidev0.0`）。它读取 WHO_AM_I 和 CTRL1～CTRL8，显示原始值及 ODR/量程/滤波解码；不读取配置文件、不写寄存器、不改共享 SPI 模式。要求设备已初始化为 SPI mode 3；两次读数不一致时报错，请在参数稳定后重试。它不是跨进程原子快照。
+
+```bash
+# Linux S100 原生编译；也可在开发机使用 aarch64-linux-gnu-g++
+g++ -std=c++17 -O2 -Wall -Wextra imu_read.cpp -o imu_read
+./imu_read
+```
+
+199 已安装快捷命令 `imu-read`；实机读取前后运控 PID 不变。其他狗需复制该二进制或编译源码后使用。
+
 **按配置重启后做行走对比：**见 [启动配置指南](STARTUP_CONFIG_GUIDE.md)。这是当前选定方案；
 下文的 socket 在线调参方案保留为此前实验实现，不是启动配置方案的依赖。
 
