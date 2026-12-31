@@ -2,7 +2,7 @@
 """
 万集 WLR-722Z 激光雷达点云提取工具（带时间戳对比版本）
 
-支持三种时间戳模式（可在配置区切换）：
+支持三种时间戳模式（使用 --mode 切换）：
 
   MODE A: "driver_original" —— 复刻旧驱动代码逻辑（已弃用）
     - 正常分帧: first_point_ts = last_pkt_ts - 固定200ms
@@ -30,15 +30,16 @@ import argparse
 import datetime as dt
 import struct
 import math
-from sensor_tools.lidar import iter_packet_messages, ResolutionTracker
+from sensor_tools.lidar import (
+    ResolutionTracker, crc32_mpeg2 as crc32_mpeg2_padded, extract_sub_packets,
+    iter_packet_messages, load_angle_calibration, parse_vanjee_packet_cdr as parse_vanjee_packet_cdr,
+)
 import os
 import sys
 import time
-import calendar
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
-from enum import Enum
 
 import numpy as np
 
@@ -51,17 +52,7 @@ TOPIC = '/lidar_packets'
 OUTPUT_DIR = 'pcd_output_with_ts'
 ANGLE_CSV = str(Path(__file__).resolve().parent / 'config/calibration/Vanjee_722z_VA.csv')
 
-# ---- 时间戳范围过滤 ----
-# 设为 None 表示不过滤，解析全部数据
-# 设为 (start_ts, end_ts) 表示只解析该范围内的包（Unix秒）
-# 例: (1778051474.0, 1778051475.0) 表示只解析 15:11:14 ~ 15:11:15 这 1 秒
-# TIMESTAMP_RANGE = None  # 或 (start_ts, end_ts)
-# TIMESTAMP_RANGE = (1778051472.048, 1778051478.170)
-
-# ---- 时间戳模式 ----
-# "driver_original" : 复刻旧驱动的 200ms 倒推逻辑（已弃用）
-# "per_packet"      : 每包独立时间戳（简单方案）
-# "new_driver"      : 对照实现新驱动逻辑（推荐，与 SLAM 日志一致）
+# CLI sets the source-time window with --start/--end and the model with --mode.
 TIMESTAMP_MODE = "new_driver"
 TIMESTAMP_RANGE = None
 
@@ -128,19 +119,6 @@ INTRA_BLOCK_OFFSET = np.array([i * LUMINOUS_PERIOD_OF_ADJACENT_LD for i in range
 # 角度校准 & 三角函数表
 # ============================================================
 
-def load_angle_calibration(csv_path: str):
-    vert_angles, horiz_angles = [], []
-    with open(csv_path, 'r') as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            parts = line.split(',')
-            vert_angles.append(int(float(parts[0]) * 1000))
-            horiz_angles.append(int(float(parts[1]) * 1000))
-    return vert_angles, horiz_angles
-
-
 _cos_table = None
 _sin_table = None
 
@@ -152,31 +130,6 @@ def init_trig_tables():
 
 def COS(a): return _cos_table[a % 360000]
 def SIN(a): return _sin_table[a % 360000]
-
-# ============================================================
-# CRC (MPEG-2 variant, table-accelerated)
-# ============================================================
-
-def _build_crc32_mpeg2_table():
-    table = []
-    for i in range(256):
-        crc = i << 24
-        for _ in range(8):
-            if crc & 0x80000000:
-                crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
-            else:
-                crc = (crc << 1) & 0xFFFFFFFF
-        table.append(crc)
-    return table
-
-_CRC32_MPEG2_TABLE = _build_crc32_mpeg2_table()
-
-def crc32_mpeg2_padded(data: bytes, length: int) -> int:
-    crc = 0xFFFFFFFF
-    table = _CRC32_MPEG2_TABLE
-    for i in range(length):
-        crc = ((crc << 8) ^ table[((crc >> 24) ^ data[i]) & 0xFF]) & 0xFFFFFFFF
-    return crc
 
 # ============================================================
 # 包解析（带时间戳）
@@ -307,56 +260,6 @@ def decode_point_cloud_packet_with_ts(
 
     return azimuth, pkt_lidar_ts, points
 
-
-# ============================================================
-# CDR 解析
-# ============================================================
-
-def parse_vanjee_packet_cdr(raw_data: bytes) -> Optional[bytes]:
-    if len(raw_data) < 20:
-        return None
-    offset = 4  # skip CDR header
-    offset += 4  # stamp.sec
-    offset += 4  # stamp.nanosec
-    str_len = struct.unpack_from('<I', raw_data, offset)[0]
-    offset += 4 + str_len
-    offset = (offset + 3) & ~3
-    data_len = struct.unpack_from('<I', raw_data, offset)[0]
-    offset += 4
-    return raw_data[offset:offset + data_len]
-
-
-def extract_sub_packets(data_bytes: bytes) -> List[Tuple[str, bytes]]:
-    packets = []
-    i = 0
-    while i < len(data_bytes):
-        if len(data_bytes) - i < 2:
-            break
-        if data_bytes[i] != 0xEE:
-            i += 1
-            continue
-        if data_bytes[i + 1] == 0xFF:
-            if len(data_bytes) - i < 6:
-                break
-            dt = data_bytes[i + 5]
-            if dt == 0x00:
-                if len(data_bytes) - i < 80:
-                    break
-                packets.append(('pointcloud', bytes(data_bytes[i:i+80])))
-                i += 80
-            elif dt == 0x01:
-                if len(data_bytes) - i < 34:
-                    break
-                i += 34
-            else:
-                i += 1
-        elif data_bytes[i + 1] == 0xDD:
-            if len(data_bytes) - i < 41:
-                break
-            i += 41
-        else:
-            i += 1
-    return packets
 
 # ============================================================
 # PCD 保存（带 timestamp 字段）
@@ -496,12 +399,6 @@ def main():
 
     print(f"\n读取 MCAP: {MCAP_FILE}")
     print(f"Topic: {TOPIC}")
-
-    try:
-        from mcap.reader import make_reader
-    except ImportError:
-        print("错误: pip install mcap")
-        sys.exit(1)
 
     frame_points: List[PointWithTs] = []
     frame_count = 0
@@ -739,7 +636,7 @@ def main():
                         computed_first_point_ts = last_pkt_ts - FRAME_DURATION_FIXED
                         # 重新对每个包计算点时间戳
                         all_points = []
-                        for buf_pkt, buf_ts in frame_pkts_buffer:
+                        for buf_pkt, _ in frame_pkts_buffer:
                             result = decode_point_cloud_packet_with_ts(
                                 buf_pkt, vert_angles, horiz_angles,
                                 resolution=60,
@@ -874,7 +771,7 @@ def cli():
     parser.add_argument('--max-frames', type=int)
     parser.add_argument('--invalid-points', choices=['nan', 'zero', 'drop'], default='nan')
     args = parser.parse_args()
-    if (args.start is None) != (args.end is None) or (args.start is not None and args.end < args.start):
+    if (args.start is None) != (args.end is None) or (args.start is not None and not (math.isfinite(args.start) and math.isfinite(args.end) and args.start <= args.end)):
         parser.error('provide an ordered --start/--end pair')
     if args.max_frames is not None and args.max_frames < 1:
         parser.error('--max-frames must be positive')
@@ -882,7 +779,10 @@ def cli():
     TIMESTAMP_MODE = args.mode
     TIMESTAMP_RANGE = None if args.start is None else (args.start, args.end)
     SAVE_PCD, OUTPUT_BINARY, MAX_FRAMES, INVALID_POINTS = args.save_pcd, args.binary, args.max_frames, args.invalid_points
-    return main()
+    try:
+        return main()
+    except (OSError, ValueError) as error:
+        parser.exit(1, f'error: {error}\n')
 
 
 if __name__ == '__main__':

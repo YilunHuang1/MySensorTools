@@ -14,12 +14,12 @@ from typing import Optional, List
 
 from serial_comm import SerialComm, TLV
 from protocol import (
-    TLV_RESPONSE, TLV_VERSION, TLV_AOA_DATA, TLV_ERROR_STATUS, TLV_HEARTBEAT,
+    TLV_VERSION, TLV_AOA_DATA, TLV_ERROR_STATUS, TLV_HEARTBEAT,
     cmd_reboot, cmd_fira_config, cmd_start_ranging, cmd_stop_ranging,
     parse_response_tlv, parse_anchor_version, parse_aoa_data,
     parse_heartbeat, parse_error_status,
-    AnchorVersion, AoaFrame,
-    MIN_ANCHOR_VERSION, CRITICAL_ERROR_CODES, ERROR_STATUS, RESP_STATUS,
+    AoaFrame,
+    MIN_ANCHOR_VERSION, CRITICAL_ERROR_CODES, ERROR_STATUS,
 )
 from report import CheckResult, CheckStatus
 

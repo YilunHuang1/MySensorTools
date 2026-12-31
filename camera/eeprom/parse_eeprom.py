@@ -88,9 +88,10 @@ def parse_eeprom_data(raw_hex_str, sn_offset=395):
 
 def main():
     parser = argparse.ArgumentParser(description="Parse stereo camera EEPROM hex dump")
-    parser.add_argument("-f", "--file", help="Text file containing 0xXX hex bytes")
-    parser.add_argument("--hex", dest="hex_string", help="Inline EEPROM hex string")
-    parser.add_argument("--interactive", action="store_true", help="Read hex strings interactively")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("-f", "--file", help="Text file containing 0xXX hex bytes")
+    source.add_argument("--hex", dest="hex_string", help="Inline EEPROM hex string")
+    source.add_argument("--interactive", action="store_true", help="Read hex strings interactively")
     parser.add_argument("--sn-offset", type=int, default=395, help="candidate SN offset; requires matching vendor layout")
     args = parser.parse_args()
 
@@ -99,12 +100,9 @@ def main():
             parse_eeprom_data(f.read(), args.sn_offset)
         return
 
-    if args.hex_string:
+    if args.hex_string is not None:
         parse_eeprom_data(args.hex_string, args.sn_offset)
         return
-
-    if not args.interactive:
-        parser.error("use --file, --hex, or --interactive")
 
     while True:
         user_input = input("EEPROM hex> ").strip()

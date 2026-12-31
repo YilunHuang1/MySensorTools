@@ -5,4 +5,3 @@ PyYAML>=6
 numpy>=1.24
 pandas>=2
 matplotlib>=3.9
-seaborn>=0.12

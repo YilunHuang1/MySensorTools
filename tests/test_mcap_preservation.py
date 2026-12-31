@@ -81,3 +81,18 @@ def test_empty_derived_channel_collision_is_rejected(tmp_path):
     with pytest.raises(ValueError, match='already exists'):
         uwb.process(source, output)
     assert not output.exists()
+
+
+def test_legacy_and_current_xyzi_commands_are_equivalent(tmp_path):
+    import subprocess
+    lidar = module('lidar_xyzi', 'lidar/packets_parse/foxglove/mcap_add_lidar_points.py')
+    source = tmp_path / 'input.mcap'
+    fixture(source, lidar)
+    script = ROOT / 'lidar/packets_parse/scripts/extract.py'
+    current = [ROOT / 'tools.py', 'run', 'lidar-xyzi', source, '--output-dir', 'current']
+    legacy = [script, '--mcap', source, '-o', 'legacy']
+    for args in (current, legacy):
+        subprocess.run([sys.executable, *args], cwd=tmp_path, check=True)
+    files = [{p.name: p.read_bytes() for p in (tmp_path / folder).glob('*.pcd')}
+             for folder in ('current', 'legacy')]
+    assert files[0] and files[0] == files[1]

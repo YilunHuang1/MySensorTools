@@ -9,11 +9,13 @@
 """
 import os
 import glob
-import re
 import argparse
 import numpy as np
 from pathlib import Path
-from datetime import datetime
+if __package__:
+    from .src.utils import TimestampUtils
+else:
+    from src.utils import TimestampUtils
 
 
 def analyze_frame(pcd_path):
@@ -75,58 +77,26 @@ def extract_timestamp_from_filename(filename):
       frame_0001_1774257429.901083231s.pcd  (旧格式，兼容)
     返回: (frame_num, timestamp_sec)
     """
-    match = re.search(r'frame_(\d+)_(\d+\.\d+)s?\.pcd', filename)
-    if match:
-        return int(match.group(1)), float(match.group(2))
-    return None, None
+    parsed = TimestampUtils.extract_from_filename(filename)
+    return parsed[:2] if parsed else (None, None)
 
 
 def analyze_timestamps(pcd_dir, expected_hz=5.0):
-    """
-    分析时间戳的合理性
-    
-    检查项:
-      1. 帧率是否稳定 (期望 ~5 Hz = 0.2 秒间隔)
-      2. 是否有时间跳变 (突然的大间隔)
-      3. 是否有时间倒序 (数据乱序)
-      4. 时间戳精度 (纳秒级)
-    """
-    files = sorted(glob.glob(os.path.join(pcd_dir, 'frame_*.pcd')))
-    
-    if not files:
+    frames = TimestampUtils.list_sorted(pcd_dir, by_frame=True)
+    if len(frames) < 2:
         return None
-    
-    # 提取所有时间戳
-    timestamps = []
-    frame_nums = []
-    
-    for pcd_file in files:
-        filename = os.path.basename(pcd_file)
-        frame_num, timestamp_sec = extract_timestamp_from_filename(filename)
-        
-        if timestamp_sec is not None:
-            timestamps.append(timestamp_sec)
-            frame_nums.append(frame_num)
-    
-    if len(timestamps) < 2:
-        return None
-    
-    timestamps = np.array(timestamps)
-    frame_nums = np.array(frame_nums)
-    
-    # 计算帧间隔 (秒)
-    intervals_sec = np.diff(timestamps)
-    intervals_ms = intervals_sec * 1000  # 转换为毫秒
-    
-    # 期望帧率 (5 Hz)
-    if expected_hz <= 0:
-        raise ValueError("expected_hz must be positive")
+    timestamps = np.array([frame['timestamp_sec'] for frame in frames])
+    frame_nums = np.array([frame['frame'] for frame in frames])
+    intervals_sec = np.fromiter(TimestampUtils.intervals_seconds(frames), dtype=float)
+    intervals_ms = intervals_sec * 1000
+    if not np.isfinite(expected_hz) or expected_hz <= 0:
+        raise ValueError("expected_hz must be finite and positive")
     expected_interval_ms = 1000 / expected_hz
     
     # 统计分析
     analysis = {
         'num_frames': len(timestamps),
-        'total_duration_sec': timestamps[-1] - timestamps[0],
+        'total_duration_sec': intervals_sec.sum(),
         
         # 帧率统计
         'mean_interval_ms': np.mean(intervals_ms),
@@ -175,7 +145,7 @@ def main():
     parser.add_argument("pcd_dir", nargs="?", default="pcd_output", help="PCD output directory")
     parser.add_argument("--expected-hz", type=float, default=5.0)
     args = parser.parse_args()
-    if args.expected_hz <= 0:
+    if not np.isfinite(args.expected_hz) or args.expected_hz <= 0:
         parser.error("--expected-hz must be positive")
     pcd_dir = args.pcd_dir
     

@@ -12,5 +12,3 @@ pillow>=9
 pupil-apriltags>=1.0.4.post11
 pyserial>=3.5
 rosbags>=0.10
-scipy>=1.10
-seaborn>=0.12

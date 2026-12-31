@@ -8,8 +8,11 @@ import pandas as pd
 
 
 def resolve_xy_columns(df: pd.DataFrame, x_col: Optional[str], y_col: Optional[str]) -> Tuple[str, str]:
+    if x_col is not None or y_col is not None:
+        if not x_col or not y_col or x_col not in df or y_col not in df:
+            raise ValueError('provide two existing columns with --x-col and --y-col')
+        return x_col, y_col
     candidates = [
-        (x_col, y_col),
         ("x_m", "y_m"),
         ("x", "y"),
         ("filtered_x_m", "filtered_y_m"),
@@ -42,6 +45,8 @@ def plot_3d(df: pd.DataFrame, x_col: str, y_col: str, output: Optional[str]) -> 
     distance_col = 'distance_filtered' if x_col == 'filtered_x_m' else 'distance' if 'distance' in df.columns else '原始距离'
     if 'pitch' not in df.columns or distance_col not in df.columns:
         raise ValueError('3D mode requires pitch in degrees and distance in meters')
+    if not np.isfinite(df[['pitch', distance_col]].to_numpy(dtype=float)).all():
+        raise ValueError('non-finite pitch or distance')
     pitch_rad = np.radians(df['pitch'])
     z = df[distance_col] * np.sin(pitch_rad)
 
@@ -73,9 +78,13 @@ def main() -> None:
     if df.empty:
         parser.error("CSV contains no data")
     if args.output:
+        if Path(args.output).resolve() == csv_path.resolve():
+            parser.error('plot output must differ from input CSV')
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     x_col, y_col = resolve_xy_columns(df, args.x_col, args.y_col)
 
+    if not np.isfinite(df[[x_col, y_col]].to_numpy(dtype=float)).all():
+        raise ValueError('non-finite XY measurements')
     if args.mode == "2d":
         plot_2d(df, x_col, y_col, args.output)
     else:
@@ -83,4 +92,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'error: {error}')

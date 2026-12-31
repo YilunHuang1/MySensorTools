@@ -1,6 +1,5 @@
 """Synthetic file-format tests; fixtures contain no production schemas or data."""
 import struct
-from pathlib import Path
 
 import flatbuffers
 import pytest
@@ -197,3 +196,26 @@ def test_ros_cdr_log(tmp_path):
         w.finish()
     r = next(iter_records(p, ['x5/vlog']))
     assert list(log_entries(r)) == [(1_000_000_234, 20, 'sensor', 'ready', 'test.py', 'main', 9)]
+
+
+@pytest.mark.parametrize('repeat_channels,repeat_schemas', [(False, False), (True, False), (False, True)])
+def test_read_without_repeated_summary_tables(tmp_path, repeat_channels, repeat_schemas):
+    path = tmp_path / 'small.mcap'
+    with path.open('wb') as stream:
+        writer = Writer(stream, repeat_channels=repeat_channels, repeat_schemas=repeat_schemas,
+                        use_statistics=False)
+        writer.start()
+        schema = writer.register_schema('fixture.Sample', 'jsonschema', b'{}')
+        channel = writer.register_channel('aorta/default/pub/imu_raw', 'json', schema)
+        writer.add_message(channel, 123, b'{"number": 42}', 120)
+        writer.finish()
+    assert [r.data for r in iter_records(path, 'imu_raw')] == [{'number': 42}]
+
+
+def test_alias_collision_requires_exact_selection_even_within_one_group(tmp_path):
+    path = tmp_path / 'aliases.mcap'
+    names = ['aorta/default/pub/uwb/data', 'aorta/default/pub/uwb/ranging']
+    write_flat_mcap(path, groups=names)
+    with pytest.raises(ValueError, match='ambiguous'):
+        list(iter_records(path, '/uwb/data'))
+    assert [r.topic for r in iter_records(path, names[1])] == [names[1]]

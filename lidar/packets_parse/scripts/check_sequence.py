@@ -6,41 +6,26 @@ import struct
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sensor_tools.lidar import iter_packet_messages
-from mcap.reader import make_reader
-from src.core.decoder import VanjeeDecoder, crc32_mpeg2_padded
+from sensor_tools.lidar import crc32_mpeg2 as crc32_mpeg2_padded, iter_packet_messages
+
 
 def extract_packets(mcap_file, topic):
-    """提取所有点云包的 azimuth 和 sequence_num"""
-    records = []  # (msg_idx, azimuth, sequence_num)
-    
-    msg_idx = 0
+    """Return packet index, azimuth and counter after reassembly and CRC validation."""
+    records = []
     crc_failures = 0
-    for message in iter_packet_messages(mcap_file, topic):
-        raw_data = message.data
-        data_bytes = raw_data
-        if data_bytes is None:
-            msg_idx += 1
+    for index, message in enumerate(iter_packet_messages(mcap_file, topic)):
+        packet = message.data
+        if len(packet) != 80:
             continue
-
-        sub_packets = VanjeeDecoder.extract_sub_packets(data_bytes)
-        for pkt_type, pkt_data in sub_packets:
-            if pkt_type == 'pointcloud' and len(pkt_data) == 80:
-                if crc32_mpeg2_padded(pkt_data, 76) != struct.unpack_from('<I', pkt_data, 76)[0]:
-                    crc_failures += 1
-                    continue  # Corrupted sequence bytes are not evidence of missing packets.
-                # azimuth at offset 16 (uint16)
-                azimuth = struct.unpack_from('<H', pkt_data, 16)[0] % 36000
-                # sequence_num at offset 74 (uint16) based on C++ struct layout:
-                # head(2) + protocol(2) + diag(1) + data_type(1) + datetime(6) + timestamp(4) = 16
-                # azimuth(2) + channels(16*3=48) + dirty_degree(4) + lidar_state(1) + reserved_id(1) + reserved_info(2) + sequence_num(2) + crc(4) = 80-16=64
-                # So sequence_num is at 16 + 2 + 48 + 4 + 1 + 1 + 2 = 74
-                sequence_num = struct.unpack_from('<H', pkt_data, 74)[0]
-                records.append((msg_idx, azimuth, sequence_num))
-
-        msg_idx += 1
+        if crc32_mpeg2_padded(packet, 76) != struct.unpack_from('<I', packet, 76)[0]:
+            crc_failures += 1
+            continue  # Corrupted sequence bytes are not evidence of missing packets.
+        azimuth = struct.unpack_from('<H', packet, 16)[0] % 36000
+        sequence = struct.unpack_from('<H', packet, 74)[0]
+        records.append((index, azimuth, sequence))
     print(f"CRC-invalid packets excluded: {crc_failures}")
     return records
+
 
 def analyze(records, resolution=60):
     print(f"总包数: {len(records)}")

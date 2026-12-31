@@ -24,31 +24,38 @@ from sensor_tools.mcap import iter_records, source_time_ns
 def benchmark(path, output, *, topic='/infrared_camera/image_raw', target_id=2,
               margin_threshold=50, calibration=None, tag_size=None, max_frames=1000,
               save_failed=False, save_annotated=False, annotated_interval=1, detector=None):
-    if detector is None:
-        from pupil_apriltags import Detector
-        detector = Detector(families='tagCircle21h7', nthreads=1, quad_decimate=1.0)
-    if max_frames < 1 or annotated_interval < 1 or margin_threshold < 0:
+    if max_frames < 1 or annotated_interval < 1 or not np.isfinite(margin_threshold) or margin_threshold < 0:
         raise ValueError('invalid frame count, annotation interval or margin threshold')
     params = None
     if calibration:
-        if tag_size is None or tag_size <= 0:
+        if tag_size is None or not np.isfinite(tag_size) or tag_size <= 0:
             raise ValueError('pose estimation requires --tag-size in meters')
-        params = cameras(load(calibration))['infrared']
+        params = cameras(load(calibration)).get('infrared')
+        if params is None:
+            raise ValueError('calibration needs a camera labeled infrared')
     elif tag_size is not None:
         raise ValueError('--tag-size requires --calibration')
+    if detector is None:
+        from pupil_apriltags import Detector
+        detector = Detector(families='tagCircle21h7', nthreads=1, quad_decimate=1.0)
+    camera_params = None
+    if params:
+        # All frames share this calibration. Build the undistortion maps once per run.
+        K, D = params['K'], params['D']
+        size = (params['width'], params['height'])
+        init_map = (cv2.fisheye.initUndistortRectifyMap if params['model'] == 'equidistant'
+                    else cv2.initUndistortRectifyMap)
+        maps = init_map(K, D, np.eye(3), K, size, cv2.CV_16SC2)
+        camera_params = [K[0, 0], K[1, 1], K[0, 2], K[1, 2]]
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     rows, margins = [], []
     for record in iter_records(path, [topic]):
         gray = raw_image(record.data, grayscale=True)
-        camera_params = None
         if params:
             if gray.shape != (params['height'], params['width']):
                 raise ValueError('image resolution differs from calibration; refusing implicit rescaling')
-            K, D = params['K'], params['D']
-            gray = (cv2.fisheye.undistortImage(gray, K, D, Knew=K) if params['model'] == 'equidistant'
-                    else cv2.undistort(gray, K, D, newCameraMatrix=K))
-            camera_params = [K[0, 0], K[1, 1], K[0, 2], K[1, 2]]
+            gray = cv2.remap(gray, *maps, interpolation=cv2.INTER_LINEAR)
         detections = detector.detect(np.ascontiguousarray(gray), estimate_tag_pose=bool(params),
                                      camera_params=camera_params, tag_size=tag_size)
         targets = [d for d in detections if d.tag_id == target_id]

@@ -1,97 +1,37 @@
-> 当前版本按工具文件夹独立使用：复制整个工具文件夹，在该目录执行
-> `python3 -m pip install -r requirements.txt`。无需安装仓库根项目。
-> 下方历史 ROS 示例仅作参考，当前命令以本目录 `STANDALONE.md` 和脚本 `--help` 为准。
+# UWB 串口日志与 BLE 台架
 
-# 板子和iPhone UWB 
+整个目录可以单独复制。使用 Python 3.10+。仅做离线分析时，无需蓝牙适配器和 ROS。
 
-## UWB 连接建立流程
-UWB 建立连接是需要接触[BLE](https://en.wikipedia.org/wiki/Bluetooth_Low_Energy).
+## 根据已有 CSV 选择分析
 
-### BLE 连接建立
-背景知识：
-    蓝牙连接涉及角色的概念：
-    Central                             扫描周围设备，并发起连接
-    Peripheral（外设）                   广播自己蓝牙信息
-
-uwb中，此时我们将板子当作Perpheral 角色，iPhone当作Central，可以使用XCode打开iOS 文件夹中Qorvo_Nearby_Interaction_v1.3.5，没解压之前需要先解压下。设置好包名和app 签名后，运行手机程序，建议使用iPhone11及以上型号的手机，iPhone11之前的手机对UWB基本不支持。
-
-对于外设端：注册广播服务：
+```bash
+python3 -m pip install -r requirements.txt
+python3 analyze_angle_test6.py run.csv --output-dir output/angle
+python3 analyze_angle_all.py run.csv repeat.csv --output-dir output/angles
+python3 analyze_uwb_logs.py run.csv repeat.csv --output-dir output/summary
 ```
-    # 注册广播
-    ad_manager = dbus.Interface(bus.get_object(SERVICE_NAME, ADAPTER_PATH),
-                                "org.bluez.LEAdvertisingManager1")
-    advert = Advertisement(bus, 0, "peripheral")
-    ad_manager.RegisterAdvertisement(advert.get_path(), {},
-                                     reply_handler=lambda: print("📡 Advertising started"),
-                                     error_handler=lambda e: print("❌ Advertising error:", e))
+
+| 脚本 | 输入 | 输出 |
+| --- | --- | --- |
+| `analyze_angle_test6.py` | 一份含 `elapsed_s`、`angle_deg`、`distance_m` 的 CSV，文件名不限 | 角度变化、角速度、滚动离散程度和最大跳变 |
+| `analyze_angle_all.py` | 一份或多份含 `elapsed_s`、`angle_deg` 的 CSV | 多组角度对比图和 `angle_stats_all.csv` |
+| `analyze_uwb_logs.py` | 串口日志，另需 `distance_m`、`pitch_deg`、`fps`、`frame_gap_ms` | 距离、帧率、方向、帧间隔图和 `summary_stats.csv` |
+
+相邻角度按最短方向计算。359° 到 1° 是向正方向变化 2°，覆盖弧为 2°。每帧绝对变化小于 1°、1° 到不足 5°、至少 5° 分三组，仅用于描述变化。分析要求至少两帧，时间不能倒退，且总时长为正。多文件中某项读取失败会报告路径，剩余数据仍可分析。见[帧率口径](README_FPS_LOGGING.md)。
+
+## Linux 台架
+
+BLE 外设通过 BlueZ 注册广播和 GATT 服务。手机作为中央设备连接、订阅 TX 通知、通过 RX 发送会话配置。台架通过串口与 UWB 模组交互。`iOS` 目录只保留 SDK 说明，需另备兼容的手机应用。
+
+```bash
+python3 run_uwb_ble.py --help
+python3 deploy.py --help
 ```
-此时在iPhone手机的BLE 设备列表中，就会发现多了个刚刚广播的设备。
 
-点击Connect 之后，此时会没有啥反应，因为Peripheral，还没设置连接响应逻辑。
-这里面：
-RX Characteristics：Peripheral 用于接受Centeral发送数据channel id
-TX Characteristics：Peripheral向Central 发送数据channel id，Centeral 在连接后需要根据广播出去Characteristics信息，订阅这个channel。
-Central 和 Peripheral 连接并相互设置会话频道后，就可以开始交互数据了。
+实际运行需 BlueZ、dbus-python、PyGObject、pyserial 和可用的串口。确认台架已隔离且没有其他服务占用串口后，明确指定控制开关。以下为台架示例。
 
- Peripheral | ===Advertisement==>  | Central 
-
-            |                      |
-            | <------req connect-- |
-            |                      |
-            | ---RX/TX Charact---->|
-            |                      |
-            | ---Subscribe RX ---->|
-            |                      |
-            | <--Subscribe TX -----|
-            |                      |
-            |<----Send 0x0a -------|
-            |                      |
-            |---Send 0x01...------>| 
-            |                      |
-            |<---Send 0x0b---------|
-            |                      |
-            |----Send 0x02-------->|
-            |                      |
-            |        ....          |
-
- 0x01 0x02 等表示message Id，每个ID对应的语义如下表所示：
- 
+```bash
+python3 run_uwb_ble.py --allow-device-control --port /dev/ttyUSB0 --csv-path logs/run.csv --summary-interval 3
 ```
-enum MessageId: UInt8 {
-    // Messages from the accessory.
-    case accessoryConfigurationData = 0x1
-    case accessoryUwbDidStart = 0x2
-    case accessoryUwbDidStop = 0x3
-    
-    // Messages to the accessory.
-    case initialize = 0xA
-    case configureAndStart = 0xB
-    case stop = 0xC
-    
-    // User defined/notification messages
-    case getReserved = 0x20
-    case setReserved = 0x21
 
-    case iOSNotify = 0x2F
-}
-```
-到此 整个连接UWB连接流程建立。
-然后就可以进行测距，并通过BLE 进行测距数据传输了。
-
-
-## linux  环境配置
-pip3 install --user colcon-common-extensions
-echo 'export PATH=$HOME/.local/bin:$PATH' >> ~/.bashrc
-source ~/.bashrc
-apt install -y cmake build-essential
-pip3 uninstall -y em empy
-sudo apt install -y python3-empy
-sudo apt install -y python3 python3-dev
-mkdir -p /sysroot/usr/lib/aarch64-linux-gnu
-mkdir -p /sysroot/usr/include
-ln -sf /usr/lib/aarch64-linux-gnu/libpython3.10.so \
-       /sysroot/usr/lib/aarch64-linux-gnu/libpython3.10.so
-
-ln -sfn /usr/include/python3.10 \
-        /sysroot/usr/include/python3.10
-python3 -m pip install pyserial
+`--no-csv` 关闭 CSV 记录。`start_uwb.sh` 转发参数给同一入口。`deploy.py --host <SSH别名>` 仅在远端新目录暂存运行文件并检查依赖，不会启动广播或停服务。直接复制目录的用法继续可用。

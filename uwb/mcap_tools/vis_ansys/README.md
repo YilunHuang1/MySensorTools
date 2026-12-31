@@ -1,57 +1,18 @@
-> 当前版本按工具文件夹独立使用：复制整个工具文件夹，在该目录执行
-> `python3 -m pip install -r requirements.txt`。无需安装仓库根项目。
-> 下方历史 ROS 示例仅作参考，当前命令以本目录 `STANDALONE.md` 和脚本 `--help` 为准。
+# UWB 测距清洗和轨迹动画
 
-# UWB MCAP 处理工具（简洁版）
+单独复制本目录即可处理内含 ROS CDR 或 Aorta FlatBuffers 消息的 MCAP。原始测距帧全量导出可用仓库中的 `uwb-csv`。本目录的 `mcap_to_csv.py` 应用清洗条件并计算坐标。
 
-本工具读取与现有数据一致的 MCAP（ROS2/CDR）文件，解析 UWB 消息并输出 CSV，同时提供 2D/3D 轨迹可视化。
-
-## 安装依赖
-
-```
-pip install mcap pandas numpy matplotlib plotly
+```bash
+python3 -m pip install -r requirements.txt
+python3 mcap_to_csv.py capture.mcap -o output/clean.csv
+python3 visualization.py output/clean.csv -o output/charts --fps 20
 ```
 
-Plotly 为可选依赖，仅用于交互式图。
+转换默认逐行写出，旧的 `--stream` 仍可使用。`--flush-every 2000` 控制刷新间隔。只有成功写出有效记录才替换目标 CSV。输出不能指向输入录包。
 
-## 快速开始
+## 可选的 config.ini
 
-1) 将 MCAP 转 CSV：
-
-```
-python mcap_to_csv.py /path/to/file.mcap -o /path/to/out.csv
-```
-
-处理大文件时建议使用流式模式：
-
-```
-python mcap_to_csv.py /path/to/file.mcap -o out.csv --stream --flush-every 2000 -c config.ini
-```
-
-关键输出列：
-- `timestamp_sec`：消息时间戳（秒）
-- `device_id`：设备ID（基于路径推断，007/062）
-- `raw_x_m`/`raw_y_m`：原始坐标（m）
-- `filtered_x_m`/`filtered_y_m`：滤波坐标（m）
-- `z_m_est`：基于 `distance * sin(pitch)` 的高度估计
-- `rssi_mean`/`rssi_min`/`rssi_max`：信号强度聚合（裁剪于[-100, 0]）
-- 其他：`angle`/`distance`/`pos_confidence`/`has_living_body`/`has_head_touch` 等
-
-2) 可视化（输出到 `charts` 目录）：
-
-```
-python visualization.py out.csv -o charts
-```
-
-交互式图（需安装 plotly）：
-
-```
-python visualization.py out.csv -o charts --interactive
-```
-
-## 配置说明（config.ini）
-
-```
+```ini
 [parse]
 topic = /uwb/data
 
@@ -63,18 +24,17 @@ drop_zero_distance = false
 angle_normalize = true
 rssi_clip_min = -100
 rssi_clip_max = 0
-
-[output]
-flush_every = 2000
 ```
 
-## 注意事项
+```bash
+python3 mcap_to_csv.py capture.mcap -c config.ini -o output/filtered.csv
+```
 
-- 角度统一到 `0..360`，062 版本的负角按 `360 + angle` 处理。
-- `device_id` 通过文件路径中的版本（007/062）推断，不影响数值解析。
-- 大文件建议开启 `--stream` 以降低内存占用。
-- 若 CSV 中 `rssi` 列为 JSON 字符串，旨在保留原始序列结构完整性。
+- `--topic` 优先于配置文件。短名 `/uwb/data` 也能匹配 `uwb/ranging`。出现歧义时传完整 Aorta 通道。
+- `pos_confidence_min` 为 0 时不按置信度筛选。设为正数时去掉置信度缺失、非有限或低于阈值的记录。距离范围包含端点。
+- 默认把角度归一化到 [0°, 360°)。原始距离或角度为空时尝试对应的滤波值。`device_id` 只反映路径中的历史标签，无法确认时为 `unknown`。
+- `raw_x_m/raw_y_m` 和 `filtered_x_m/filtered_y_m` 为两组坐标，`z_m_est` 为距离乘俯仰角正弦的估计值。RSSI 统计使用裁剪后的读数，`rssi` 保存原序列。
 
-## 许可
+## 轨迹图
 
-本工具随项目一起使用，不单独提供许可声明。
+`visualization.py` 需要两组完整且有限的 XY 列。默认写入 `trajectory_raw_vs_filtered.png` 和 `trajectory_anim.gif`，可用 `--gif` 改名、`--px-width` 和 `--px-height` 设置动画尺寸。`--animate` 还会显示可暂停和保存的交互窗口。GIF 每行一帧，大文件建议先截取需要查看的片段。只看静态散点图可用 `uwb-plot`。

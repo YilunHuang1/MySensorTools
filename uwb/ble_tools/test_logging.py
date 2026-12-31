@@ -15,6 +15,12 @@ class LoggingTest(unittest.TestCase):
             for _ in range(3):
                 stats.update(1.25, 10, 20, [-80, -81])
         self.assertAlmostEqual(stats.fps(), 20)
+        self.assertAlmostEqual(stats.global_fps(), 20)
+        with patch('SerialHandlerStandalone.time.monotonic', return_value=1.1):
+            self.assertAlmostEqual(stats.get_summary_and_reset()['period_fps'], 20)
+        with patch('SerialHandlerStandalone.time.monotonic', return_value=1.15):
+            stats.update(1.25, 10, 20)
+            self.assertAlmostEqual(stats.get_summary_and_reset()['period_fps'], 20)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'sample.csv'
             logger = CSVLogger(str(path))

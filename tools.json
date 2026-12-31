@@ -1,0 +1,402 @@
+[
+  {
+    "folder": "common",
+    "modules": [
+      "flatbuffer",
+      "mcap"
+    ],
+    "commands": {
+      "logs": {
+        "script": "parse_mcap_log.py",
+        "description": "导出 MCAP 中的 X5、S100 或指定日志"
+      },
+      "case": {
+        "script": "create_debug_case.py",
+        "description": "创建排查目录和问题记录模板"
+      }
+    }
+  },
+  {
+    "folder": "camera",
+    "modules": [
+      "aorta",
+      "flatbuffer",
+      "mcap"
+    ],
+    "commands": {
+      "camera-capture": {
+        "script": "capture_stereo_isp.py",
+        "description": "在线采集双目 ISP 数据并核对话题"
+      }
+    }
+  },
+  {
+    "folder": "camera/distortion",
+    "modules": [
+      "calibration",
+      "images"
+    ],
+    "commands": {
+      "camera-intrinsics": {
+        "script": "stereo_intrinsic.py",
+        "description": "批量汇总标定内参与畸变"
+      },
+      "camera-ring": {
+        "script": "visualize_distortion_ring.py",
+        "description": "针孔相机畸变环"
+      },
+      "camera-fisheye": {
+        "script": "visualize_distortion_ring_fisheye.py",
+        "description": "鱼眼相机畸变环"
+      },
+      "camera-blur": {
+        "script": "motion_blur_calculator.py",
+        "description": "估算运动模糊与曝光上限"
+      },
+      "camera-demo": {
+        "script": "visualize_distortion_ring_test.py",
+        "description": "历史标定示例图"
+      }
+    }
+  },
+  {
+    "folder": "camera/eeprom",
+    "modules": [],
+    "commands": {
+      "camera-eeprom": {
+        "script": "parse_eeprom.py",
+        "description": "从 EEPROM 转储解析模组信息"
+      }
+    }
+  },
+  {
+    "folder": "camera/isp_json",
+    "modules": [],
+    "commands": {
+      "isp-diff": {
+        "script": "compare_json.py",
+        "description": "比较两份 ISP JSON，定位参数差异"
+      }
+    }
+  },
+  {
+    "folder": "imu/mcap_analysis",
+    "modules": [
+      "flatbuffer",
+      "mcap"
+    ],
+    "commands": {
+      "imu": {
+        "script": "analyze_imu_mcap.py",
+        "description": "查看 MCAP 话题、IMU 异常和关联日志"
+      }
+    }
+  },
+  {
+    "folder": "imu/vibration",
+    "modules": [
+      "flatbuffer",
+      "imu",
+      "mcap"
+    ],
+    "commands": {
+      "imu-vibration": {
+        "script": "analyze_vibration.py",
+        "description": "对比 MCAP 或 DB3 振动数据"
+      }
+    }
+  },
+  {
+    "folder": "infrared/raw_tools",
+    "modules": [
+      "flatbuffer",
+      "images",
+      "mcap"
+    ],
+    "commands": {
+      "ir-export": {
+        "script": "IrConverter.py",
+        "description": "从 MCAP 导出红外灰度图和帧清单"
+      },
+      "ir-raw": {
+        "script": "read_local_raw.py",
+        "description": "按尺寸、编码与步长读取 RAW"
+      }
+    }
+  },
+  {
+    "folder": "infrared/ir_qr_bench",
+    "modules": [
+      "aorta",
+      "calibration",
+      "flatbuffer",
+      "images",
+      "mcap"
+    ],
+    "commands": {
+      "ir-tag": {
+        "script": "ir_qr_bench.py",
+        "description": "离线或在线统计红外 AprilTag 检出和位姿"
+      }
+    }
+  },
+  {
+    "folder": "lidar/realtime_check",
+    "modules": [
+      "aorta",
+      "flatbuffer",
+      "lidar",
+      "mcap",
+      "pointcloud"
+    ],
+    "commands": {
+      "lidar-check": {
+        "script": "lidar_realtime_check.py",
+        "description": "检查 MCAP 或在线点云、原始包与时间戳"
+      }
+    }
+  },
+  {
+    "folder": "lidar/packets_parse",
+    "modules": [
+      "flatbuffer",
+      "lidar",
+      "mcap",
+      "pcd"
+    ],
+    "commands": {
+      "lidar-xyzi": {
+        "script": "extract_lidar_pcd.py",
+        "description": "按发布时刻导出 XYZI 点云"
+      },
+      "lidar-pcd": {
+        "script": "extract_lidar_pcd_with_ts.py",
+        "description": "按雷达源时间导出带逐点时间戳的 PCD"
+      },
+      "lidar-compare": {
+        "script": "compare_timestamp_modes.py",
+        "description": "对比三种时间戳模型"
+      },
+      "lidar-sequence": {
+        "script": "scripts/check_sequence.py",
+        "description": "检查包序号与方位角连续性"
+      },
+      "pcd-convert": {
+        "script": "point_cloud_tools.py",
+        "description": "合并、降采样或转换点云格式"
+      },
+      "pcd-view": {
+        "script": "visualize_pcd.py",
+        "description": "预览点云或保存 PNG"
+      },
+      "lidar-calibration": {
+        "script": "analyze_calibration.py",
+        "description": "汇总 16 通道角度标定表"
+      },
+      "pcd-quality": {
+        "script": "analyze_pcd_quality.py",
+        "description": "统计点云质量与帧率"
+      },
+      "pcd-time": {
+        "script": "timestamp_utils.py",
+        "description": "从文件名统计 PCD 帧间隔"
+      }
+    },
+    "compatibility": [
+      "extract_with_timestamp_range_example.py",
+      "scripts/extract.py"
+    ]
+  },
+  {
+    "folder": "lidar/packets_parse/foxglove",
+    "modules": [
+      "flatbuffer",
+      "lidar",
+      "mcap"
+    ],
+    "commands": {
+      "lidar-foxglove": {
+        "script": "mcap_add_lidar_points.py",
+        "description": "向 MCAP 副本追加 Foxglove 预览点云"
+      }
+    },
+    "copies": {
+      "Vanjee_722z_VA.csv": "lidar/packets_parse/config/calibration/Vanjee_722z_VA.csv"
+    }
+  },
+  {
+    "folder": "uwb/ble_tools",
+    "modules": [
+      "angles",
+      "uwb_serial"
+    ],
+    "commands": {
+      "uwb-angles": {
+        "script": "analyze_angle_all.py",
+        "description": "对比多份串口 CSV 的角度"
+      },
+      "uwb-angle": {
+        "script": "analyze_angle_test6.py",
+        "description": "详细分析单份串口 CSV 的角度"
+      },
+      "uwb-logs": {
+        "script": "analyze_uwb_logs.py",
+        "description": "对比串口测距、帧率与信号"
+      },
+      "uwb-deploy": {
+        "script": "deploy.py",
+        "description": "将 BLE 台架工具部署到指定 SSH 主机"
+      },
+      "uwb-ble": {
+        "script": "run_uwb_ble.py",
+        "description": "在隔离的 Linux 台架上启动 BLE 测距"
+      }
+    },
+    "compatibility": [
+      "linux_ble_uart.py"
+    ]
+  },
+  {
+    "folder": "uwb/desai_ble",
+    "modules": [
+      "uwb_serial"
+    ],
+    "commands": {
+      "uwb-desai": {
+        "script": "run_uwb_ble.py",
+        "description": "读取德赛串口测距数据"
+      }
+    }
+  },
+  {
+    "folder": "uwb/smoke_test",
+    "modules": [
+      "angles",
+      "aorta",
+      "flatbuffer",
+      "mcap",
+      "uwb",
+      "uwb_serial"
+    ],
+    "commands": {
+      "uwb-smoke": {
+        "script": "uwb_smoke_test.py",
+        "description": "在线或独立台架冒烟测试"
+      }
+    }
+  },
+  {
+    "folder": "uwb/truth_value_analysis",
+    "modules": [
+      "flatbuffer",
+      "mcap",
+      "uwb"
+    ],
+    "commands": {
+      "uwb-csv": {
+        "script": "mcap_to_csv_cdr_correct.py",
+        "description": "原样保留测距帧并导出归一化角度和 XY"
+      },
+      "uwb-truth": {
+        "script": "uwb_analysis_pipeline.py",
+        "description": "按文件名真值生成精度报告"
+      }
+    }
+  },
+  {
+    "folder": "uwb/mcap_tools/vis_ansys",
+    "modules": [
+      "flatbuffer",
+      "mcap",
+      "uwb"
+    ],
+    "commands": {
+      "uwb-clean": {
+        "script": "mcap_to_csv.py",
+        "description": "按配置清洗测距帧，导出含 RSSI 统计的 CSV"
+      },
+      "uwb-animation": {
+        "script": "visualization.py",
+        "description": "绘制轨迹图或动画"
+      }
+    }
+  },
+  {
+    "folder": "uwb/mcap_tools/uwb_data_b1_b2_compare",
+    "modules": [
+      "angles",
+      "flatbuffer",
+      "mcap",
+      "uwb"
+    ],
+    "commands": {
+      "uwb-batch": {
+        "script": "batch_mcap_analysis.py",
+        "description": "批量计算距离、角度和高度偏差"
+      },
+      "uwb-report": {
+        "script": "uwb_analysis_visualization_latest.py",
+        "description": "按历史版本标签对比测距分布和轨迹"
+      }
+    },
+    "compatibility": [
+      "mcap_to_csv_cdr_correct.py"
+    ],
+    "copies": {
+      "mcap_to_csv_cdr_correct.py": "uwb/truth_value_analysis/mcap_to_csv_cdr_correct.py"
+    }
+  },
+  {
+    "folder": "uwb/rosbag_tools",
+    "modules": [
+      "flatbuffer",
+      "mcap"
+    ],
+    "commands": {
+      "uwb-derive": {
+        "script": "uwb.py",
+        "description": "向 MCAP 副本追加测距衍生通道"
+      }
+    }
+  },
+  {
+    "folder": "uwb/vendor_compare",
+    "modules": [],
+    "commands": {
+      "uwb-vendors": {
+        "script": "main_analysis.py",
+        "description": "按历史场景对比供应商数据"
+      },
+      "uwb-static": {
+        "script": "verify_quanji_1_2m_static.py",
+        "description": "复核全迹 1.2 m 静态样本"
+      }
+    }
+  },
+  {
+    "folder": "uwb/visualization",
+    "modules": [],
+    "commands": {
+      "uwb-plot": {
+        "script": "plot_uwb_csv.py",
+        "description": "绘制测距 CSV 的二维或三维轨迹"
+      }
+    }
+  },
+  {
+    "folder": "docs/codex_sensor_skills/imu-mcap-analysis/scripts",
+    "modules": [
+      "flatbuffer",
+      "mcap"
+    ],
+    "commands": {},
+    "compatibility": [
+      "analyze_imu_mcap.py"
+    ],
+    "copies": {
+      "analyze_imu_mcap.py": "imu/mcap_analysis/analyze_imu_mcap.py",
+      "requirements.txt": "imu/mcap_analysis/requirements.txt",
+      "STANDALONE.md": "imu/mcap_analysis/STANDALONE.md"
+    }
+  }
+]

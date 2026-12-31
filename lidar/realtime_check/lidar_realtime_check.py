@@ -5,7 +5,6 @@ Reports data evidence, not a blanket hardware-health verdict. UDP mode binds an
 unused port exclusively and must never compete with the production receiver.
 """
 import argparse
-from collections import Counter
 import json
 from pathlib import Path
 import socket
@@ -15,59 +14,15 @@ import tempfile
 import time
 
 from sensor_tools import aorta
-from sensor_tools.lidar import PacketStream
+from sensor_tools.lidar import PacketStream, crc32_mpeg2
 from sensor_tools.mcap import iter_records, source_time_ns
 from sensor_tools.pointcloud import statistics as cloud_statistics
 
 DISTANCE_RES = 0.002
 
-def crc32_mpeg2(data, length):
-    crc = 0xFFFFFFFF
-    for i in range(length):
-        crc ^= (data[i] << 24)
-        for _ in range(8):
-            if crc & 0x80000000:
-                crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
-            else:
-                crc = (crc << 1) & 0xFFFFFFFF
-    return crc
-
 
 def extract_sub_packets(data_bytes):
-    """提取子数据包, 返回类型和数据"""
-    packets = []
-    i = 0
-    while i < len(data_bytes):
-        if len(data_bytes) - i < 2:
-            break
-        if data_bytes[i] != 0xEE:
-            i += 1
-            continue
-        if data_bytes[i + 1] == 0xFF:
-            if len(data_bytes) - i < 6:
-                break
-            data_type = data_bytes[i + 5]
-            if data_type == 0x00:
-                if len(data_bytes) - i < 80:
-                    break
-                packets.append(('pointcloud', data_bytes[i:i+80]))
-                i += 80
-            elif data_type == 0x01:
-                if len(data_bytes) - i < 34:
-                    break
-                packets.append(('imu', data_bytes[i:i+34]))
-                i += 34
-            else:
-                packets.append(('unknown', data_bytes[i:i+6]))
-                i += 1
-        elif data_bytes[i + 1] == 0xDD:
-            if len(data_bytes) - i < 41:
-                break
-            packets.append(('fault', data_bytes[i:i+41]))
-            i += 41
-        else:
-            i += 1
-    return packets
+    return PacketStream().feed(data_bytes)
 
 
 def decode_pointcloud_packet_diag(pkt):

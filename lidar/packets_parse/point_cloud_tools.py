@@ -6,17 +6,9 @@
 - 导出为其他格式
 - 简单的体素滤波去噪
 """
-import os
-import re
-import glob
+from sensor_tools.pcd import frame_files, xyzi as read_pcd_binary
 import numpy as np
 from pathlib import Path
-
-
-def read_pcd_binary(pcd_path):
-    """Read XYZI from either ASCII or binary PCD, honoring the declared types."""
-    from sensor_tools.pcd import xyzi
-    return xyzi(pcd_path)
 
 
 def write_pcd_binary(pcd_path, points_xyzi):
@@ -78,22 +70,13 @@ def voxel_downsample(points_xyzi, voxel_size=0.05):
     if not len(points_xyzi):
         return np.empty((0, 4), dtype=np.float32)
     xyz = points_xyzi[:, :3]
-    intensity = points_xyzi[:, 3]
 
     # 将坐标量化到体素网格
     voxel_indices = np.floor(xyz / voxel_size).astype(int)
 
-    # 使用字典存储每个体素的第一个点
-    voxel_dict = {}
-    downsampled = []
-
-    for i in range(len(points_xyzi)):
-        idx_tuple = tuple(voxel_indices[i])
-        if idx_tuple not in voxel_dict:
-            voxel_dict[idx_tuple] = i
-            downsampled.append(points_xyzi[i])
-
-    return np.array(downsampled, dtype=np.float32)
+    # Retain the first return in each voxel, ordered by acquisition, not by voxel.
+    _, indices = np.unique(voxel_indices, axis=0, return_index=True)
+    return points_xyzi[np.sort(indices)].astype(np.float32, copy=False)
 
 
 def merge_frames(pcd_dir, output_path, frame_range=None, voxel_downsample_size=None):
@@ -106,11 +89,13 @@ def merge_frames(pcd_dir, output_path, frame_range=None, voxel_downsample_size=N
         frame_range: 帧范围 tuple (start, end)，如 (1, 10) 表示第 1~10 帧
         voxel_downsample_size: 体素下采样大小，None 表示不下采样
     """
-    files = sorted(glob.glob(os.path.join(pcd_dir, 'frame_*.pcd')))
+    files = [path for _, path in frame_files(pcd_dir)]
 
     if not files:
         raise ValueError("no PCD files found")
 
+    if any(Path(output_path).resolve() == Path(path).resolve() for path in files):
+        raise ValueError('merge output must differ from input frames')
     if frame_range:
         start, end = frame_range
         files = [f for f in files if start <= int(Path(f).stem.split('_')[1]) <= end]
@@ -138,7 +123,7 @@ def merge_frames(pcd_dir, output_path, frame_range=None, voxel_downsample_size=N
         raise ValueError("no finite points")
     print(f"\n✓ 合并完成: {total_points} 个点")
 
-    if voxel_downsample_size:
+    if voxel_downsample_size is not None:
         print(f"🔽 体素下采样 (voxel_size={voxel_downsample_size}m)...")
         merged = voxel_downsample(merged, voxel_downsample_size)
         print(f"✓ 下采样完成: {len(merged)} 个点")

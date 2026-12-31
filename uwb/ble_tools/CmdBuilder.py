@@ -1,5 +1,5 @@
 
-from enum import Enum, IntEnum, auto
+from enum import Enum
 from crc16_utils import crc16_xmodem, swap_uint16
 
 class CmdEnum(Enum):

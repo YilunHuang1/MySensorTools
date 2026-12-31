@@ -66,3 +66,13 @@ def test_eeprom_rejects_partial_and_marks_inference():
         parser.parse_eeprom_data('0x01 junk 0x02')
     result = parser.parse_eeprom_data((bytes(40) + b'EXAMPLE123').hex())
     assert result['sn_source'] == 'heuristic_printable_run'
+
+
+def test_motion_blur_sign_stationary_and_inverse_exposure():
+    from camera.distortion.motion_blur_calculator import calculate_max_exposure_time, calculate_motion_blur
+    assert calculate_motion_blur(1000, 100, 0, 0, 0.02, True, -50) == pytest.approx(10)
+    assert np.isinf(calculate_max_exposure_time(1000, 100, 2, 0, 2))
+    seconds = calculate_max_exposure_time(1000, 100, 2, -1, 3)
+    assert calculate_motion_blur(1000, 100, 2, 1, seconds) == pytest.approx(3)
+    with pytest.raises(ValueError):
+        calculate_motion_blur(1000, 100, 0, 1, 0.01)

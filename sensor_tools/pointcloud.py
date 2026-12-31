@@ -41,13 +41,15 @@ def statistics(message):
                   fields=list(fields), data_length=len(data), valid_points=0, nan_points=0,
                   zero_points=0, min_distance=None, max_distance=None, mean_distance=None)
     distances, intensities, timestamps = [], [], []
+    def value(name, base):
+        offset, fmt, _ = fields[name]
+        return struct.unpack_from(fmt, data, base + offset)[0]
+
+    key = 'intensity' if 'intensity' in fields else 'i' if 'i' in fields else None
     for row in range(height):
         for col in range(width):
             base = row * row_stride + col * stride
-            def value(name):
-                offset, fmt, _ = fields[name]
-                return struct.unpack_from(fmt, data, base + offset)[0]
-            xyz = [value(name) for name in ['x', 'y', 'z']]
+            xyz = [value(name, base) for name in ['x', 'y', 'z']]
             if not all(map(math.isfinite, xyz)):
                 result['nan_points'] += 1
             else:
@@ -56,11 +58,12 @@ def statistics(message):
                     result['zero_points'] += 1
                 else:
                     distances.append(distance)
-                    key = 'intensity' if 'intensity' in fields else 'i' if 'i' in fields else None
-                    if key and fields[key][2] == 1 and math.isfinite(value(key)):
-                        intensities.append(value(key))
+                    if key and fields[key][2] == 1:
+                        intensity = value(key, base)
+                        if math.isfinite(intensity):
+                            intensities.append(intensity)
             if 'timestamp' in fields and fields['timestamp'][2] == 1:
-                stamp = value('timestamp')
+                stamp = value('timestamp', base)
                 if not math.isfinite(stamp):
                     raise ValueError('non-finite point timestamp; ordered frame boundaries are unknown')
                 timestamps.append(stamp)

@@ -6,42 +6,12 @@ UWB 测距数据分析脚本
 import argparse
 import pandas as pd
 import matplotlib.pyplot as plt
-import numpy as np
 from pathlib import Path
 import matplotlib
 matplotlib.rcParams['font.sans-serif'] = ['Arial Unicode MS', 'SimHei']  # macOS 中文支持
 matplotlib.rcParams['axes.unicode_minus'] = False
 
-# 日志文件配置
-LOG_DIR = Path(__file__).parent / "log_iphone_uwb"
-LOGS = [
-    {"file": "uwb_log_20260211_153924.csv", "label": "1-无遮挡", "color": "#2ecc71"},
-    {"file": "uwb_log_20260211_154248.csv", "label": "2-屁股兜(面对)", "color": "#3498db"},
-    {"file": "uwb_log_20260211_154429.csv", "label": "3-锁屏", "color": "#9b59b6"},
-    {"file": "uwb_log_20260211_154755.csv", "label": "4-屁股兜(背对)", "color": "#e74c3c"},
-    {"file": "uwb_log_20260211_155057.csv", "label": "5-侧兜", "color": "#f39c12"},
-    {"file": "uwb_log_20260211_155150.csv", "label": "6-不同姿态", "color": "#1abc9c"},
-]
-
-
-def load_data(log_file):
-    """加载单个日志文件"""
-    df = pd.read_csv(LOG_DIR / log_file)
-    # 计算相对时间（从0开始）
-    if df.empty:
-        raise ValueError('empty CSV')
-    df['time_rel'] = df['elapsed_s'] - df['elapsed_s'].iloc[0]
-    return df
-
-
-def calculate_fps_rolling(df, window='1s'):
-    """计算滚动窗口FPS"""
-    df_copy = df.copy()
-    df_copy['timestamp_dt'] = pd.to_datetime(df_copy['timestamp'], unit='s')
-    df_copy = df_copy.set_index('timestamp_dt')
-    # 每秒帧数
-    fps_rolling = df_copy.resample(window).size()
-    return fps_rolling
+from serial_analysis import load_datasets, plot_grid, rolling_fps
 
 
 def plot_distance_vs_time(datasets, output_path):
@@ -75,7 +45,7 @@ def plot_fps_comparison(datasets, output_path):
     for data in datasets:
         df = data['df']
         # 使用 frame_gap_ms 计算瞬时FPS
-        fps = 1000.0 / df['frame_gap_ms'].replace(0, np.nan)
+        fps = 1000.0 / df['frame_gap_ms'].where(df['frame_gap_ms'] > 0)
         fps_data.append(fps.dropna())
         labels.append(data['label'])
         colors.append(data['color'])
@@ -94,11 +64,11 @@ def plot_fps_comparison(datasets, output_path):
     # 折线图 - FPS随时间变化
     for data in datasets:
         df = data['df']
-        fps_rolling = calculate_fps_rolling(df, window='3S')
-        ax2.plot(fps_rolling.index, fps_rolling.values, 
+        fps_rolling = rolling_fps(df)
+        ax2.plot(df["time_rel"], fps_rolling.values,
                 label=data['label'], color=data['color'], alpha=0.7, linewidth=2)
     
-    ax2.set_xlabel('时间', fontsize=12)
+    ax2.set_xlabel('相对时间 (秒)', fontsize=12)
     ax2.set_ylabel('FPS (3秒滚动窗口)', fontsize=12)
     ax2.set_title('FPS 随时间变化', fontsize=14, fontweight='bold')
     ax2.legend(loc='best', fontsize=9)
@@ -112,8 +82,7 @@ def plot_fps_comparison(datasets, output_path):
 
 def plot_angle_pitch_scatter(datasets, output_path):
     """绘制角度-俯仰角散点图"""
-    fig, axes = plt.subplots(2, 3, figsize=(16, 10))
-    axes = axes.flatten()
+    axes = plot_grid(len(datasets), 3)
     
     for idx, data in enumerate(datasets):
         df = data['df']
@@ -171,8 +140,7 @@ def plot_distance_fps_relationship(datasets, output_path):
 
 def plot_frame_gap_histogram(datasets, output_path):
     """绘制帧间隔直方图（检测丢帧）"""
-    fig, axes = plt.subplots(2, 3, figsize=(16, 10))
-    axes = axes.flatten()
+    axes = plot_grid(len(datasets), 3)
     
     for idx, data in enumerate(datasets):
         df = data['df']
@@ -189,7 +157,7 @@ def plot_frame_gap_histogram(datasets, output_path):
         
         # 标注丢帧（>200ms）
         drop_count = (gaps > 200).sum()
-        ax.text(0.95, 0.95, f'丢帧(>200ms): {drop_count}', 
+        ax.text(0.95, 0.95, f'长间隔(>200ms): {drop_count}',
                transform=ax.transAxes, fontsize=9, 
                verticalalignment='top', horizontalalignment='right',
                bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
@@ -200,7 +168,7 @@ def plot_frame_gap_histogram(datasets, output_path):
         ax.legend(fontsize=8)
         ax.grid(True, alpha=0.3, axis='y')
     
-    plt.suptitle('帧间隔分布（丢帧检测）', fontsize=14, fontweight='bold')
+    plt.suptitle('帧间隔分布（长间隔检测）', fontsize=14, fontweight='bold')
     plt.tight_layout()
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"✅ 保存: {output_path}")
@@ -222,9 +190,9 @@ def generate_summary_stats(datasets, output_path):
             '测试时长(s)': df['time_rel'].max(),
             '距离范围(m)': f"{df['distance_m'].min():.2f} ~ {df['distance_m'].max():.2f}",
             '平均距离(m)': f"{df['distance_m'].mean():.2f}",
-            '平均FPS': f"{fps_inst.mean():.1f}",
+            '平均FPS': f"{(len(df) - 1) / df['time_rel'].iloc[-1]:.1f}",
             'FPS中位数': f"{fps_inst.median():.1f}",
-            '丢帧次数(>200ms)': (gaps > 200).sum(),
+            '长间隔次数(>200ms)': (gaps > 200).sum(),
             '最大帧间隔(ms)': f"{gaps.max():.1f}",
         })
     
@@ -237,46 +205,14 @@ def generate_summary_stats(datasets, output_path):
 
 
 def main():
-    global LOG_DIR, LOGS, OUTPUT_DIR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('files', nargs='+', type=Path)
     parser.add_argument('--output-dir', type=Path, default=Path('output/uwb_logs'))
     args = parser.parse_args()
-    LOG_DIR = Path('.')
-    OUTPUT_DIR = args.output_dir
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    LOGS = [dict(file=path.resolve(), label=path.stem, color=f'C{index % 10}') for index, path in enumerate(args.files)]
-    failed = 0
-    print("=" * 80)
-    print("  UWB 测距数据分析")
-    print("=" * 80)
-    
-    # 加载所有数据
-    datasets = []
-    for log in LOGS:
-        try:
-            df = load_data(log['file'])
-            datasets.append({
-                'df': df,
-                'label': log['label'],
-                'color': log['color']
-            })
-            print(f"✅ 加载: {log['file']} ({len(df)} 帧)")
-        except Exception as e:
-            failed += 1
-            print(f"❌ 加载失败 {log['file']}: {e}")
-    
-    if not datasets:
-        raise ValueError("没有成功加载任何数据")
-    
-    if not datasets:
-        raise ValueError("没有成功加载任何数据")
-    print(f"\n共加载 {len(datasets)} 个数据集\n")
-    
-    # 输出目录
-    output_dir = OUTPUT_DIR
-    output_dir.mkdir(exist_ok=True)
-    
+    datasets = load_datasets(args.files, ['frame_gap_ms', 'distance_m', 'pitch_deg', 'fps'])
+    output_dir = args.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     # 生成图表
     print("📊 生成图表...")
     plot_distance_vs_time(datasets, output_dir / "1_distance_vs_time.png")
@@ -293,7 +229,7 @@ def main():
     print("=" * 80)
 
 
-    return 1 if failed else 0
+    return int(len(datasets) != len(args.files))
 
 if __name__ == "__main__":
     raise SystemExit(main())

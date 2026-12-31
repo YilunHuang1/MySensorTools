@@ -7,13 +7,12 @@ UWB数据可视化分析脚本 - 最新版本
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
+from sensor_tools.uwb import detect_version_from_path
 from pathlib import Path
 import argparse
 import sys
-import warnings
+from sensor_tools.angles import circular_stats, circular_span
 from matplotlib import animation
-warnings.filterwarnings('ignore')
 
 # 设置中文字体
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Arial Unicode MS', 'DejaVu Sans']
@@ -28,8 +27,9 @@ def load_all_datasets(root: Path):
     required = ['distance', 'angle', 'distance_filtered', 'angle_filtered',
                 'raw_x_m', 'raw_y_m', 'filtered_x_m', 'filtered_y_m']
     for path in paths:
-        if b'\x00' in path.read_bytes():
-            raise ValueError(f'{path}: NUL bytes in CSV; repair the source explicitly')
+        with path.open('rb') as stream:
+            if any(b'\x00' in chunk for chunk in iter(lambda: stream.read(1024 * 1024), b'')):
+                raise ValueError(f'{path}: NUL bytes in CSV; repair the source explicitly')
         df = pd.read_csv(path)
         missing = set(required) - set(df.columns)
         if df.empty or missing:
@@ -38,7 +38,7 @@ def load_all_datasets(root: Path):
             raise ValueError(f'{path}: non-finite measurements')
         dataset_name = str(path.relative_to(root) if root.is_dir() else path.name)
         # Explicit historical directory labels only; unknown remains its own group.
-        version = '007' if 'uwb_b1_07' in str(path) else ('062' if 'uwb_b2_62' in str(path) else 'unknown')
+        version = detect_version_from_path(path)
         df.attrs['version'] = version
         df.attrs['series'] = 'round2' if 'uwb_b2_62_round2' in str(path) else 'base'
         if 'message_count' not in df:
@@ -55,7 +55,7 @@ def create_comprehensive_analysis(datasets):
     fig = plt.figure(figsize=(20, 16))
     
     # 1. 距离分布对比 (2x3布局的第1个)
-    ax1 = plt.subplot(3, 3, 1)
+    plt.subplot(3, 3, 1)
     for name, df in datasets.items():
         plt.hist(df['distance'], bins=50, alpha=0.6, label=name, density=True)
     plt.xlabel('距离 (m)')
@@ -65,7 +65,7 @@ def create_comprehensive_analysis(datasets):
     plt.grid(True, alpha=0.3)
     
     # 2. 角度分布对比
-    ax2 = plt.subplot(3, 3, 2)
+    plt.subplot(3, 3, 2)
     for name, df in datasets.items():
         plt.hist(df['angle'], bins=50, alpha=0.6, label=name, density=True)
     plt.xlabel('角度 (度)')
@@ -93,7 +93,7 @@ def create_comprehensive_analysis(datasets):
     ax3.legend(loc='upper left', bbox_to_anchor=(0.1, 1.1))
     
     # 4. 时间序列分析
-    ax4 = plt.subplot(3, 3, 4)
+    plt.subplot(3, 3, 4)
     for name, df in datasets.items():
         # 使用消息计数作为时间轴
         sample_indices = np.linspace(0, len(df)-1, min(1000, len(df)), dtype=int)
@@ -106,7 +106,7 @@ def create_comprehensive_analysis(datasets):
     plt.grid(True, alpha=0.3)
     
     # 5. 滤波效果对比
-    ax5 = plt.subplot(3, 3, 5)
+    plt.subplot(3, 3, 5)
     for name, df in datasets.items():
         sample_indices = np.linspace(0, len(df)-1, min(500, len(df)), dtype=int)
         sample_df = df.iloc[sample_indices]
@@ -126,7 +126,7 @@ def create_comprehensive_analysis(datasets):
     plt.grid(True, alpha=0.3)
     
     # 6. 坐标分布图
-    ax6 = plt.subplot(3, 3, 6)
+    plt.subplot(3, 3, 6)
     for name, df in datasets.items():
         sample_size = min(500, len(df))
         sample_df = df.sample(n=sample_size, random_state=42)
@@ -142,7 +142,7 @@ def create_comprehensive_analysis(datasets):
     plt.axis('equal')
     
     # 7. 数据质量统计
-    ax7 = plt.subplot(3, 3, 7)
+    plt.subplot(3, 3, 7)
     quality_data = []
     labels = []
     
@@ -169,7 +169,7 @@ def create_comprehensive_analysis(datasets):
     plt.grid(True, alpha=0.3)
     
     # 8. 距离-角度热力图
-    ax8 = plt.subplot(3, 3, 8)
+    plt.subplot(3, 3, 8)
     
     # 合并所有数据集
     all_data = pd.concat(datasets.values(), ignore_index=True)
@@ -250,116 +250,40 @@ def create_polar_analysis(datasets):
     return fig
 
 def generate_analysis_report(datasets, output_dir=Path(".")):
-    """生成详细的分析报告"""
-    
-    report = []
-    report.append("# UWB数据分析报告 - 最新版本")
-    report.append("=" * 50)
-    report.append("")
-    
-    # 总体概况
-    total_records = sum(len(df) for df in datasets.values())
-    report.append(f"## 总体概况")
-    report.append(f"- 数据集数量: {len(datasets)}")
-    report.append(f"- 总记录数: {total_records:,}")
-    report.append("")
-    
-    # 各数据集详细信息
-    report.append("## 数据集详细信息")
-    report.append("")
-    
+    """Keep each measurement and its version label together, including unknown versions."""
+    report = [
+        '# UWB 测距对比', '',
+        f'共 {len(datasets)} 组数据，{sum(map(len, datasets.values())):,} 条记录。', '',
+        '| 数据集 | 历史标签 | 条数 | 距离均值 ± 标准差 (m) | 角度圆均值 ± 圆标准差 (°) | 最小覆盖弧 (°) |',
+        '| --- | --- | ---: | ---: | ---: | ---: |',
+    ]
+    details = []
     for name, df in datasets.items():
-        report.append(f"### {name}")
-        report.append("")
-        
-        # 基本统计
-        report.append("**基本统计:**")
-        report.append(f"- 记录数: {len(df):,}")
-        report.append(f"- 时间跨度: {df['message_count'].max() - df['message_count'].min()} 条消息")
-        report.append("")
-        
-        # 距离统计
-        report.append("**距离测量:**")
-        report.append(f"- 范围: {df['distance'].min():.3f} - {df['distance'].max():.3f} m")
-        report.append(f"- 平均值: {df['distance'].mean():.3f} ± {df['distance'].std():.3f} m")
-        report.append(f"- 中位数: {df['distance'].median():.3f} m")
-        
-        # 角度统计
-        report.append("**角度测量:**")
-        report.append(f"- 范围: {df['angle'].min():.1f} - {df['angle'].max():.1f}°")
-        report.append(f"- 平均值: {df['angle'].mean():.1f} ± {df['angle'].std():.1f}°")
-        report.append(f"- 中位数: {df['angle'].median():.1f}°")
-        
-        # 数据质量
-        valid_distance = df['distance'].between(0, 50).mean() * 100
-        valid_angle = df['angle'].between(0, 360).mean() * 100
-        
-        report.append("**数据质量:**")
-        report.append(f"- 有效距离数据: {valid_distance:.1f}%")
-        report.append(f"- 有效角度数据: {valid_angle:.1f}%")
-        
-        # 滤波效果
-        if 'distance_filtered' in df.columns:
-            distance_diff = np.abs(df['distance'] - df['distance_filtered'])
-            report.append(f"- 距离滤波差异: {distance_diff.mean():.3f} ± {distance_diff.std():.3f} m")
-        
-        if 'angle_filtered' in df.columns:
-            angle_diff = np.abs(df['angle'] - df['angle_filtered'])
-            # 处理角度环绕
-            angle_diff = np.minimum(angle_diff, 360 - angle_diff)
-            report.append(f"- 角度滤波差异: {angle_diff.mean():.1f} ± {angle_diff.std():.1f}°")
-        
-        report.append("")
-    
-    # 对比分析
-    report.append("## 数据集对比分析")
-    report.append("")
-    
-    # 距离对比
-    distance_stats = {}
-    angle_stats = {}
-    
-    for name, df in datasets.items():
-        distance_stats[name] = {
-            'mean': df['distance'].mean(),
-            'std': df['distance'].std(),
-            'min': df['distance'].min(),
-            'max': df['distance'].max()
-        }
-        
-        angle_stats[name] = {
-            'mean': df['angle'].mean(),
-            'std': df['angle'].std(),
-            'min': df['angle'].min(),
-            'max': df['angle'].max()
-        }
-    
-    report.append("**距离测量对比:**")
-    for name, stats in distance_stats.items():
-        report.append(f"- {name}: {stats['mean']:.3f}m (±{stats['std']:.3f}), 范围: {stats['min']:.3f}-{stats['max']:.3f}m")
-    
-    report.append("")
-    report.append("**角度测量对比:**")
-    for name, stats in angle_stats.items():
-        report.append(f"- {name}: {stats['mean']:.1f}° (±{stats['std']:.1f}), 范围: {stats['min']:.1f}-{stats['max']:.1f}°")
-    
-    report.extend([
-        '## Interpretation',
-        'CSV ranges are descriptive checks, not ground-truth accuracy or device health.',
-        'Firmware groups come from explicit historical directory labels; otherwise unknown.',
-        'Angles are circular. Linear means/std above are descriptive only and may mislead near 0/360 degrees.',
-        'Filter differences alone do not establish noise reduction or accuracy.',
-    ])
+        distance, angle = df['distance'], df['angle']
+        mean, std = circular_stats(angle)
+        direction = f'{mean:.1f} ± {std:.1f}' if np.isfinite(mean) else '方向不确定'
+        label = name.replace('|', r'\|')
+        version = df.attrs.get('version', 'unknown')
+        report.append(f'| {label} | {version} | {len(df):,} | {distance.mean():.3f} ± {distance.std():.3f} '
+                      f'| {direction} | {circular_span(angle):.1f} |')
+        distance_diff = (distance - df['distance_filtered']).abs()
+        angle_diff = ((angle - df['angle_filtered'] + 180) % 360 - 180).abs()
+        details.extend([
+            '', f'## {label}', '',
+            f"- 消息序号范围 {df['message_count'].min()} 至 {df['message_count'].max()}",
+            f'- 距离范围 {distance.min():.3f} 至 {distance.max():.3f} m，中位数 {distance.median():.3f} m',
+            f'- 原始角度数值范围 {angle.min():.1f} 至 {angle.max():.1f}°',
+            f'- 距离在 0 至 50 m 内的样本占 {distance.between(0, 50).mean():.1%}，'
+            f'角度在 0 至 360° 内的样本占 {angle.between(0, 360).mean():.1%}',
+            f'- 滤波前后距离绝对差 {distance_diff.mean():.3f} ± {distance_diff.std():.3f} m',
+            f'- 滤波前后最短角度绝对差 {angle_diff.mean():.1f} ± {angle_diff.std():.1f}°',
+        ])
+    report.extend(['', '标签取自文件路径，实际固件版本需要单独核实。角度统计考虑跨零。'
+                   '范围占比和滤波差异仅描述这批数据，评估精度还需要独立真值。', *details])
+    text = '\n'.join(report) + '\n'
+    (output_dir / 'uwb_analysis_report_latest.md').write_text(text, encoding='utf-8')
+    return text
 
-    # 保存报告
-    report_text = "\n".join(report)
-    
-    with open(output_dir / 'uwb_analysis_report_latest.md', 'w', encoding='utf-8') as f:
-        f.write(report_text)
-    
-    print("✅ 分析报告已保存: uwb_analysis_report_latest.md")
-    
-    return report_text
 
 def main():
     """主函数"""
@@ -675,20 +599,21 @@ def main():
     
     print("\n🎉 所有分析完成！")
     print("\n生成的文件:")
-    print("- charts/007/*.png (007版本图表)")
-    print("- charts/062/*.png (062版本图表)")
+    for version, group in versions_map.items():
+        if group:
+            print(f"- {version}: {len(group)} 个数据集")
     print("- uwb_analysis_report_latest.md (详细分析报告)")
     
     # 数据摘要
     total_records = sum(len(df) for df in datasets.values())
-    print(f"\\n📊 数据摘要:")
+    print("\n📊 数据摘要:")
     print(f"- 总数据集: {len(datasets)} 个")
     print(f"- 总记录数: {total_records:,} 条")
     
     distance_ranges = []
     angle_ranges = []
     
-    for name, df in datasets.items():
+    for df in datasets.values():
         distance_ranges.extend([df['distance'].min(), df['distance'].max()])
         angle_ranges.extend([df['angle'].min(), df['angle'].max()])
     

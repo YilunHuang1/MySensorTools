@@ -111,12 +111,6 @@ def plot_trajectory_3d(
     return fig, ax
 
 
-# 已移除网页交互式绘图函数
-
-
-# 已移除基于网页的动态轨迹实现
-
-
 def main():
     parser = argparse.ArgumentParser(description="UWB 轨迹可视化（简洁版）")
     parser.add_argument("csv", help="输入CSV路径")
@@ -129,6 +123,8 @@ def main():
     parser.add_argument("--px-height", type=int, default=800, help="图高（像素）")
     args = parser.parse_args()
 
+    if min(args.fps, args.dpi, args.px_width, args.px_height) < 1:
+        parser.error('fps, dpi, px-width and px-height must be positive')
     csv_path = Path(args.csv)
     outdir = Path(args.outdir)
 
@@ -145,6 +141,9 @@ def main():
 
     # 动画与GIF保存（自动保存）
     gif_path = outdir / args.gif if not Path(args.gif).is_absolute() else Path(args.gif)
+    if gif_path.suffix.lower() != '.gif' or gif_path.resolve() == csv_path.resolve():
+        parser.error('use a .gif output distinct from the input CSV')
+    gif_path.parent.mkdir(parents=True, exist_ok=True)
     fig, anim = animate_raw_vs_filtered(
         df,
         fps=args.fps,
@@ -235,17 +234,16 @@ def animate_raw_vs_filtered(
         anim.save(str(target), writer=writer, dpi=dpi)
     btn_save.on_clicked(on_save)
 
-    # 自动保存到指定路径（如提供）
+    # The GUI stores weak references to callbacks. Keep the buttons alive with the figure.
+    fig._trajectory_buttons = (btn_start, btn_save)
     if save_gif is not None:
-        try:
-            save_gif.parent.mkdir(parents=True, exist_ok=True)
-            writer = PillowWriter(fps=fps)
-            anim.save(str(save_gif), writer=writer, dpi=dpi)
-        except Exception:
-            pass
+        on_save(None)
 
     return fig, anim
 
-# 入口调用放在文件末尾，确保所有函数已定义
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"error: {error}")

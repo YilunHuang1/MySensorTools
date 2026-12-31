@@ -2,7 +2,7 @@
 角度校准参数管理模块
 """
 
-import os
+from sensor_tools.lidar import load_angle_calibration
 from pathlib import Path
 
 
@@ -34,24 +34,9 @@ class CalibrationManager:
         Returns:
             bool: 加载成功为 True
         """
-        if not Path(csv_path).exists():
-            raise FileNotFoundError(f"校准文件不存在: {csv_path}")
-        
+        vertical, horizontal = load_angle_calibration(csv_path)
         self.csv_path = csv_path
-        self.vert_angles = []
-        self.horiz_angles = []
-        
-        with open(csv_path, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                parts = line.split(',')
-                vert = float(parts[0]) * 1000  # 转换为毫度
-                horiz = float(parts[1]) * 1000  # 转换为毫度
-                self.vert_angles.append(int(vert))
-                self.horiz_angles.append(int(horiz))
-        
+        self.vert_angles, self.horiz_angles = vertical, horizontal
         self.num_channels = len(self.vert_angles)
         return True
     

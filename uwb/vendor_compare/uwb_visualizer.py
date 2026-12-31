@@ -6,15 +6,9 @@ UWB数据可视化模块 - 专业图表生成
 """
 
 import matplotlib.pyplot as plt
-import seaborn as sns
 import numpy as np
-import pandas as pd
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional
-import matplotlib.patches as patches
-from matplotlib.colors import LinearSegmentedColormap
-import matplotlib.dates as mdates
-from scipy.interpolate import griddata
+from typing import Dict
 
 # 设置中文字体和专业样式
 plt.rcParams['font.sans-serif'] = ['SimHei', 'Arial Unicode MS', 'DejaVu Sans']
@@ -363,7 +357,7 @@ class UWBVisualizer:
         # 添加数值标注
         for i in range(len(devices)):
             for j in range(len(test_names)):
-                text = ax1.text(j, i, f'{distance_errors[i, j]:.1f}',
+                ax1.text(j, i, f'{distance_errors[i, j]:.1f}',
                                ha="center", va="center", color="white" if distance_errors[i, j] > distance_errors.max()/2 else "black")
         
         plt.colorbar(im1, ax=ax1, label='误差 (mm)')
@@ -379,7 +373,7 @@ class UWBVisualizer:
         # 添加数值标注
         for i in range(len(devices)):
             for j in range(len(test_names)):
-                text = ax2.text(j, i, f'{angle_stds[i, j]:.2f}',
+                ax2.text(j, i, f'{angle_stds[i, j]:.2f}',
                                ha="center", va="center", color="white" if angle_stds[i, j] > angle_stds.max()/2 else "black")
         
         plt.colorbar(im2, ax=ax2, label='标准差 (度)')
@@ -467,7 +461,7 @@ class UWBVisualizer:
         print("正在生成综合分析报告...")
         
         # 创建报告图表
-        fig = plt.figure(figsize=(20, 24))
+        plt.figure(figsize=(20, 24))
         
         # 1. 性能排名表
         ax1 = plt.subplot(4, 2, 1)
@@ -616,7 +610,7 @@ class UWBVisualizer:
         # 添加数值标注
         for i in range(len(devices)):
             for j in range(len(tests)):
-                text = ax.text(j, i, f'{performance_data[i, j]:.2f}',
+                ax.text(j, i, f'{performance_data[i, j]:.2f}',
                               ha="center", va="center", color="white")
         
         plt.colorbar(im, ax=ax, label='轨迹长度 (m)')

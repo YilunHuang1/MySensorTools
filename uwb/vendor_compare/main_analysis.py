@@ -6,7 +6,6 @@ UWB数据分析主程序
 """
 
 import sys
-import os
 from pathlib import Path
 import argparse
 import json
@@ -32,7 +31,7 @@ class UWBAnalysisManager:
         """
         self.data_dir = Path(data_dir)
         self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(exist_ok=True)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # 初始化分析器和可视化器
         self.analyzer = UWBDataAnalyzer(data_dir)

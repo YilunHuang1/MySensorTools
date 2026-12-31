@@ -2,20 +2,18 @@
 SerialHandler standalone version - no ROS2 dependency.
 Enhanced with diagnostics: FPS tracking, statistics, frame gap detection, CSV logging.
 """
-import struct
-import math
 import serial
 import threading
 import queue
 import time
 import csv
-import os
+from pathlib import Path
 from datetime import datetime
 from collections import deque
 from CmdBuilder import CmdEnum, CmdBuilder
 from PacketParser import PacketParser
+from sensor_tools.angles import circular_stats
 from sensor_tools.uwb_serial import Framer, packet_tlvs
-from crc16_utils import crc16_xmodem
 
 
 class RangingStats:
@@ -37,7 +35,7 @@ class RangingStats:
         # 帧间隔统计
         self.frame_gaps = deque(maxlen=window_size)
         self.max_gap_ever = 0.0
-        self.drop_count = 0  # gap > 2x 平均间隔的次数
+        self.drop_count = 0  # gap > 2.5x 平均间隔的次数
 
         # 每秒统计
         self._last_report_time = None
@@ -88,8 +86,8 @@ class RangingStats:
     def global_fps(self):
         if self.start_time is None or self.total_frames < 2:
             return 0.0
-        dt = time.monotonic() - self.start_time
-        return self.total_frames / dt if dt > 0 else 0.0
+        dt = self.last_frame_time - self.start_time
+        return (self.total_frames - 1) / dt if dt > 0 else 0.0
 
     def distance_stats(self):
         if not self.distances:
@@ -107,12 +105,7 @@ class RangingStats:
         if not self.angles:
             return None
         values = list(self.angles)
-        sine = sum(math.sin(math.radians(value)) for value in values) / len(values)
-        cosine = sum(math.cos(math.radians(value)) for value in values) / len(values)
-        resultant = min(1., math.hypot(sine, cosine))
-        # Circular moments avoid interpreting 359 and 1 degrees as 180 degrees.
-        mean = math.degrees(math.atan2(sine, cosine))
-        std = math.degrees(math.sqrt(-2 * math.log(max(resultant, 1e-15))))
+        mean, std = circular_stats(values)
         return {'min': min(values), 'max': max(values), 'avg': mean,
                 'latest': values[-1], 'std': std}
 
@@ -144,10 +137,13 @@ class RangingStats:
         a = self.angle_stats()
         p = self.pitch_stats()
         frames = self._frames_since_report
-        elapsed = time.monotonic() - self._last_report_time if self._last_report_time else 0
-        period_fps = frames / elapsed if elapsed > 0 else 0
+        now = time.monotonic()
+        elapsed = now - self._last_report_time if self._last_report_time is not None else 0
+        # The very first sample defines time zero, so it consumes no interval.
+        intervals = frames - 1 if frames == self.total_frames else frames
+        period_fps = intervals / elapsed if elapsed > 0 else 0
 
-        self._last_report_time = time.monotonic()
+        self._last_report_time = now
         self._frames_since_report = 0
 
         return {
@@ -180,23 +176,26 @@ class CSVLogger:
         if filepath is None:
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             filepath = f"uwb_log_{ts}.csv"  # 使用当前目录
-        self.filepath = filepath
-        self.file = open(filepath, 'w', newline='')
+        destination = Path(filepath)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        self.filepath = str(destination)
+        self.file = destination.open('w', newline='', encoding='utf-8')
         self.writer = csv.writer(self.file)
         self.writer.writerow([
             'timestamp', 'elapsed_s', 'frame_no', 'distance_m', 'angle_deg',
             'pitch_deg', 'fps', 'frame_gap_ms', 'rssi'
         ])
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
         self.frame_no = 0
         self.last_time = None
         print(f"📝 CSV logging to: {filepath}")
 
     def log(self, distance, angle, pitch, fps, rssi_values=None):
         now = time.time()
-        elapsed = now - self.start_time
-        gap_ms = (now - self.last_time) * 1000 if self.last_time else 0
-        self.last_time = now
+        tick = time.monotonic()
+        elapsed = tick - self.start_time
+        gap_ms = (tick - self.last_time) * 1000 if self.last_time is not None else 0
+        self.last_time = tick
         self.frame_no += 1
         rssi_str = ','.join(str(r) for r in rssi_values) if rssi_values else ''
         self.writer.writerow([
@@ -211,7 +210,8 @@ class CSVLogger:
     def write_summary(self, summary_text):
         """将摘要信息追加到日志文件"""
         # 创建对应的 .log 文件
-        log_path = self.filepath.replace('.csv', '.log')
+        path = Path(self.filepath)
+        log_path = path.with_suffix('.log') if path.suffix.lower() == '.csv' else Path(f'{path}.log')
         with open(log_path, 'a', encoding='utf-8') as f:
             f.write(summary_text + '\n')
 

@@ -23,7 +23,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='uwb-deploy-') as temp:
         archive = Path(temp) / 'tool.tar.gz'
         with tarfile.open(archive, 'w:gz') as tar:
-            for name in ['run_uwb_ble.py', 'SerialHandlerStandalone.py', 'CmdBuilder.py', 'PacketParser.py', 'crc16_utils.py', 'start_uwb.sh']:
+            for name in ['run_uwb_ble.py', 'ble_peripheral.py', 'SerialHandlerStandalone.py', 'CmdBuilder.py', 'PacketParser.py', 'crc16_utils.py', 'start_uwb.sh']:
                 tar.add(source / name, arcname=name)
             for path in sorted((source / 'sensor_tools').glob('*.py')):
                 tar.add(path, arcname='sensor_tools/' + path.name)

@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -37,7 +38,7 @@ def main():
     parser.add_argument('-d', '--duration', type=float, default=30, help='bounded recording in seconds (default 30)')
     parser.add_argument('--config-dir', type=Path, default=Path('/app/stereo/config'))
     args = parser.parse_args()
-    if args.duration <= 0:
+    if not math.isfinite(args.duration) or args.duration <= 0:
         parser.error('--duration must be positive')
     label = re.sub(r'[^a-zA-Z0-9_.-]', '_', args.label)
     output = args.output_root / f'{datetime.now():%Y%m%d_%H%M%S_%f}_{label}_{args.mode}'

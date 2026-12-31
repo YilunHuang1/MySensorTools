@@ -4,7 +4,6 @@ LiDAR 帧提取和处理模块
 
 import os
 import numpy as np
-from pathlib import Path
 
 from .decoder import VanjeeDecoder
 
@@ -88,7 +87,8 @@ class FrameExtractor:
         prev_trans = (prev_azimuth + threshold) % 36000
         return curr_trans < prev_trans
 
-    def save_pcd_ascii(self, filepath, points_xyz, intensities):
+    @staticmethod
+    def save_pcd_ascii(filepath, points_xyz, intensities):
         """保存为 PCD ASCII 格式"""
         n = len(points_xyz)
         with open(filepath, 'w') as f:

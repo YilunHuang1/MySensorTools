@@ -1,6 +1,5 @@
 import cv2
 import numpy as np
-import matplotlib.pyplot as plt
 
 def visualize_distortion_ring(cam_name, width, height, fx, fy, cx, cy, k_coeffs, p_coeffs):
     """

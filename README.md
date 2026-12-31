@@ -1,43 +1,71 @@
 # MySensorTools
 
-Curated sensor analysis and diagnosis tools for Vita robot work.
+用于机器人传感器录包分析、标定检查、台架测试和设备诊断。支持从整个仓库查找工具，也可以只把需要的文件夹复制到设备。
 
-This repository is organized by sensor type and contains only maintainable tool code, small configuration templates, calibration tables, and documentation. Raw captures, generated reports, model files, binary packages, and local debug artifacts are intentionally excluded from git.
+## 从仓库查找和运行
 
-The migration targets `vita-robot` remote master, recorded in
-[the migration status](docs/AORTA_MIGRATION_STATUS.md). MCAP tools decode embedded
-ROS CDR or Aorta FlatBuffers schemas; no local ROS installation is required for
-these readers. Live tools use the deployed `aorta` and `aorta-record` executables.
+使用 Python 3.10 或更新版本。在仓库根目录执行以下命令即可查看清单和检查副本，这两项只用标准库。
 
-**Aorta migration:** see the status record and per-tool matrix for live, replay,
-synthetic and build verification coverage. The legacy UWB bench stays unchanged
-for its old ROS system. A tool receiving no data must not be treated as a passing
-sensor test; physical acceptance limits are recorded separately.
+```bash
+python3 tools.py list
+python3 tools.py list 雷达
+python3 tools.py list uwb
+python3 tools.py sync
+```
 
-## Structure
+每行都给出工具名、用途和实际脚本路径。`run` 后只给工具名会显示帮助，避免误启动采集。运行脚本前安装对应文件夹的依赖，经常跨传感器分析时可在虚拟环境里一次安装根目录的 `requirements.txt`。
 
-| Directory | Contents |
-| --- | --- |
-| `uwb/` | UWB smoke tests, BLE tools, MCAP conversion, accuracy analysis, vendor comparison, plotting. |
-| `lidar/` | Vanjee WLR-722Z packet parsing, PCD extraction, timestamp checks, realtime health checks. |
-| `camera/` | Distortion/intrinsic helpers, ISP JSON comparison, EEPROM parser, SC230AI reference snippets. |
-| `imu/` | IMU MCAP anomaly analysis and vibration comparison. |
-| `infrared/` | Infrared RAW conversion and driver reference snippets. |
-| `common/` | Cross-sensor utilities. |
-| `docs/` | Tool guide, migration notes, and Codex sensor skill references. |
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 tools.py run imu
+python3 tools.py run imu topics capture.mcap
+python3 tools.py run imu analyze capture.mcap --topics /imu_raw,/lidar_imu
+python3 tools.py run logs capture.mcap -o output/logs
+```
 
-## 使用方式：按工具文件夹复制
+`tools.py` 使用当前 Python 解释器，保留工作目录、脚本参数和退出码。可以从数据目录通过绝对路径调用它。需要在线环境或系统组件的工具见[使用指南](docs/TOOLS_GUIDE.md)。
 
-每个工具独立使用，无需安装整个仓库。复制目标文件夹时包含其中的
-`sensor_tools`、配置文件等子目录，在该文件夹执行：
+## 按任务选工具
+
+| 要完成的工作 | 推荐入口 | 如何选择 |
+| --- | --- | --- |
+| 整理问题和日志 | `case`、`logs` | 创建排查模板，按话题导出 MCAP 日志 |
+| IMU 时序与振动 | `imu`、`imu-vibration` | 先看话题和样本时序，再按窗口对比时域与频谱。寄存器工具见 [Linux C++ 说明](imu/imu_reg_tools/README.md) |
+| 雷达包与点云 | `lidar-check`、`lidar-xyzi`、`lidar-pcd` | 检查录包、导出普通 XYZI、保留逐点时间。再用 `pcd-quality` 或 `pcd-view` [检查帧](lidar/packets_parse/README.md) |
+| 相机标定和参数 | `camera-intrinsics`、`camera-ring`、`camera-fisheye`、`camera-blur`、`isp-diff` | 按镜头模型选择畸变工具，ISP 对比可加 `--summary` 只看计数 |
+| 红外图像 | `ir-export`、`ir-raw`、`ir-tag` | 分别处理 MCAP、单帧 RAW、标记检测。离线检测显式传 `--mcap` |
+| UWB 测距记录 | `uwb-csv`、`uwb-clean`、`uwb-plot` | 保留测距帧并计算 XY，或先[按置信度和距离过滤](uwb/mcap_tools/vis_ansys/README.md)，再绘图 |
+| UWB 台架分析 | `uwb-batch`、`uwb-truth`、`uwb-report` | 分别用于批量误差汇总、[按真值生成逐文件报告](uwb/truth_value_analysis/README.md)、按历史版本标签对比 |
+| UWB 串口日志 | `uwb-angle`、`uwb-angles`、`uwb-logs` | [单组角度、多组角度、距离和帧率](uwb/ble_tools/README.md)。输入为串口 CSV |
+| 设备检查 | `uwb-smoke`、`camera-capture`、`lidar-check` | 先核对设备端 Aorta 环境和采集范围。无数据或检查未完成时不能判为硬件通过 |
+
+MCAP 离线读取支持内嵌 ROS CDR 和 Aorta FlatBuffers/BFBS，无需本机安装 ROS。多个通道匹配同一短名时，请传录包中的完整 Aorta 话题。消息源时间、发布时间和录制时间分别保留，测量单位以数据源为准。
+
+## 只复制一个工具
+
+按[独立目录清单](docs/INDEPENDENT_TOOLS.md)复制整个文件夹，保留其中的 `sensor_tools`、配置、标定和子目录。以 `uwb/smoke_test` 为例，在复制后的目录中执行以下命令即可查看选项。
 
 ```bash
 python3 -m pip install -r requirements.txt
-python3 <工具脚本>.py --help
+python3 uwb_smoke_test.py --help
 ```
 
-例如只复制 `uwb/smoke_test`，即可安装依赖并运行 `uwb_smoke_test.py`。
-[独立工具目录清单](docs/INDEPENDENT_TOOLS.md)列明每个复制单位及特殊系统依赖。
-根目录 `pyproject.toml` 仅供维护者开发/回归测试使用，不是用户部署前提。
+设备端无需仓库根目录或额外打包。旧 ROS 台架保留在 `uwb/bench_control`。`driver_reference`、历史标定表和 SDK 说明仅供对照。红外台架使用 Python 源码，已有的历史可执行文件未随源码重新构建。
 
-See [docs/TOOLS_GUIDE.md](docs/TOOLS_GUIDE.md) for commands and verification limits.
+## 维护和验证
+
+[tools.json](tools.json) 记录入口、依赖模块、兼容脚本和副本来源。共享模块统一修改根目录的 [sensor_tools](sensor_tools)，其余文件按清单中 `copies` 指向的源文件修改。先检查差异，确认后写回。写回仅更新清单内的副本，保留其他文件。
+
+```bash
+python3 tools.py sync
+python3 tools.py sync --write
+python3 tools.py sync
+python3 -m pip install -r requirements.txt "pytest>=8" "flatbuffers>=24"
+python3 -m pytest -q
+# 在 Linux 使用模拟设备验证 IMU 工具
+bash imu/imu_reg_tools/tests/run_linux.sh
+```
+
+[自动检查](.github/workflows/tests.yml)覆盖副本、独立目录启动、合成录包、数据处理与 Linux 模拟设备。实际设备状态和验收阈值需另行确认。历史验证范围见[迁移记录](docs/AORTA_MIGRATION_STATUS.md)。请将原始录包、设备配置、日志和生成报告留在本地。

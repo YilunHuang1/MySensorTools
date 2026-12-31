@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import argparse
 import math
-import struct
+import heapq
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Iterable
 
-from mcap.reader import make_reader
-from sensor_tools.mcap import iter_records, imu_fields, log_entries
+from sensor_tools.mcap import iter_records, imu_fields, log_entries, log_level_name, open_messages
 
 
 CST = timezone(timedelta(hours=8))
@@ -49,108 +49,41 @@ class LogRecord:
     line: int
 
 
-def _align_from_payload(offset: int, alignment: int, base: int = 4) -> int:
-    """Align CDR fields relative to the 4-byte encapsulation header."""
-    return base + (((offset - base) + alignment - 1) & ~(alignment - 1))
-
-
-def _read_cdr_string(data: bytes, offset: int, base: int = 4) -> tuple[str, int]:
-    offset = _align_from_payload(offset, 4, base)
-    (length,) = struct.unpack_from("<I", data, offset)
-    offset += 4
-    value = data[offset : offset + length].rstrip(b"\x00").decode("utf-8", "replace")
-    return value, offset + length
-
-
-def parse_imu_cdr(data: bytes) -> tuple[int, str, tuple[float, float, float], tuple[float, float, float]]:
-    """Decode fields needed from sensor_msgs/msg/Imu CDR bytes.
-
-    Returns header timestamp ns, frame_id, angular_velocity, linear_acceleration.
-    """
-    base = 4
-    offset = base
-
-    sec, nanosec = struct.unpack_from("<iI", data, offset)
-    offset += 8
-
-    offset = _align_from_payload(offset, 4, base)
-    (frame_len,) = struct.unpack_from("<I", data, offset)
-    offset += 4
-    frame_id = data[offset : offset + frame_len].rstrip(b"\x00").decode("utf-8", "replace")
-    offset += frame_len
-
-    offset = _align_from_payload(offset, 8, base)
-    offset += 32  # orientation
-
-    offset = _align_from_payload(offset, 8, base)
-    offset += 72  # orientation_covariance
-
-    offset = _align_from_payload(offset, 8, base)
-    angular_velocity = struct.unpack_from("<3d", data, offset)
-    offset += 24
-
-    offset = _align_from_payload(offset, 8, base)
-    offset += 72  # angular_velocity_covariance
-
-    offset = _align_from_payload(offset, 8, base)
-    linear_acceleration = struct.unpack_from("<3d", data, offset)
-
-    header_time_ns = sec * 1_000_000_000 + nanosec
-    return header_time_ns, frame_id, angular_velocity, linear_acceleration
-
-
-def log_level_name(level: int) -> str:
-    return {
-        10: "DEBUG",
-        20: "INFO",
-        30: "WARN",
-        40: "ERROR",
-        50: "FATAL",
-    }.get(level, str(level))
-
-
-def parse_log_cdr(data: bytes) -> tuple[int, int, str, str, str, str, int] | None:
-    """Decode rcl_interfaces/msg/Log CDR bytes."""
-    try:
-        base = 4
-        offset = base
-        sec, nanosec = struct.unpack_from("<iI", data, offset)
-        offset += 8
-        (level,) = struct.unpack_from("<B", data, offset)
-        offset += 1
-        name, offset = _read_cdr_string(data, offset, base)
-        message, offset = _read_cdr_string(data, offset, base)
-        file, offset = _read_cdr_string(data, offset, base)
-        function, offset = _read_cdr_string(data, offset, base)
-        offset = _align_from_payload(offset, 4, base)
-        (line,) = struct.unpack_from("<I", data, offset)
-    except (struct.error, UnicodeDecodeError):
-        return None
-
-    stamp_ns = sec * 1_000_000_000 + nanosec
-    return stamp_ns, level, name, message, file, function, line
-
-
 def parse_cst_time(value: str) -> int:
     normalized = value.strip()
     for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y%m%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y%m%d %H:%M:%S"):
         try:
-            return int(datetime.strptime(normalized, fmt).replace(tzinfo=CST).timestamp() * 1e9)
+            stamp = datetime.strptime(normalized, fmt).replace(tzinfo=CST)
+            return int(stamp.replace(microsecond=0).timestamp()) * 1_000_000_000 + stamp.microsecond * 1000
         except ValueError:
             pass
     raise ValueError(f"unsupported time format: {value!r}")
 
 
 def format_cst(ns: int) -> str:
-    return datetime.fromtimestamp(ns / 1e9, tz=CST).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    sec, nanos = divmod(ns, 1_000_000_000)
+    return datetime.fromtimestamp(sec, tz=CST).strftime("%Y-%m-%d %H:%M:%S") + f".{nanos // 1_000_000:03d}"
 
 
-def percentile(values: list[float], pct: float) -> float:
-    if not values:
-        return float("nan")
-    sorted_values = sorted(values)
-    index = min(len(sorted_values) - 1, round((len(sorted_values) - 1) * pct / 100))
-    return sorted_values[index]
+def time_range(args):
+    if args.center:
+        if not math.isfinite(args.window_seconds) or args.window_seconds <= 0:
+            raise ValueError('window-seconds must be finite and positive')
+        center = parse_cst_time(args.center)
+        window = int(args.window_seconds * 1e9)
+        return center - window, center + window
+    start = parse_cst_time(args.start) if args.start else None
+    end = parse_cst_time(args.end) if args.end else None
+    if start is not None and end is not None and start >= end:
+        raise ValueError('start must be earlier than end')
+    return start, end
+
+
+def topic_names(value):
+    names = list(dict.fromkeys(part.strip() for part in value.split(',') if part.strip()))
+    if not names:
+        raise ValueError('at least one topic is required')
+    return names
 
 
 def iter_imu_samples(
@@ -178,39 +111,40 @@ def iter_log_records(
 
 
 def list_topics(mcap_path: Path) -> int:
-    with mcap_path.open("rb") as stream:
-        reader = make_reader(stream)
-        summary = reader.get_summary()
-        if not summary:
-            print("No MCAP summary found.")
-            return 1
-
+    with open_messages(mcap_path) as (reader, summary):
+        names = {}
+        counts = Counter()
+        start = end = None
+        if summary:
+            for channel in summary.channels.values():
+                schema = summary.schemas.get(channel.schema_id)
+                names[channel.id] = (channel.topic, schema.name if schema else str(channel.schema_id))
+        if names and summary.statistics:
+            counts.update(summary.statistics.channel_message_counts)
+            start, end = summary.statistics.message_start_time, summary.statistics.message_end_time
+        else:
+            for schema, channel, message in reader.iter_messages(log_time_order=False):
+                names[channel.id] = (channel.topic, schema.name if schema else str(channel.schema_id))
+                counts[channel.id] += 1
+                start = message.log_time if start is None else min(start, message.log_time)
+                end = message.log_time if end is None else max(end, message.log_time)
         print("Channels:")
-        for channel_id, channel in sorted(summary.channels.items()):
-            schema = summary.schemas.get(channel.schema_id) if summary.schemas else None
-            schema_name = schema.name if schema else str(channel.schema_id)
-            count = summary.statistics.channel_message_counts.get(channel_id, 0) if summary.statistics else 0
-            print(f"{channel_id:3d} {channel.topic:36s} {schema_name:28s} {count}")
-
-        if summary.statistics:
-            start = summary.statistics.message_start_time
-            end = summary.statistics.message_end_time
+        for channel_id, (topic, schema_name) in sorted(names.items()):
+            print(f"{channel_id:3d} {topic:36s} {schema_name:28s} {counts[channel_id]}")
+        if start is not None and sum(counts.values()):
             print(f"\nRange CST: {format_cst(start)} -> {format_cst(end)}")
-            print(f"Messages: {summary.statistics.message_count}")
-    return 0
+        print(f"Messages: {sum(counts.values())}")
+    return 0 if names else 1
 
 
 def analyze(args: argparse.Namespace) -> int:
     mcap_path = Path(args.mcap)
-    topics = args.topics.split(",")
-    start_ns = parse_cst_time(args.start) if args.start else None
-    end_ns = parse_cst_time(args.end) if args.end else None
-
-    if args.center:
-        center_ns = parse_cst_time(args.center)
-        window_ns = int(args.window_seconds * 1e9)
-        start_ns = center_ns - window_ns
-        end_ns = center_ns + window_ns
+    topics = topic_names(args.topics)
+    start_ns, end_ns = time_range(args)
+    if not (0 <= args.min_norm <= args.max_norm < math.inf):
+        raise ValueError('expected finite ordered nonnegative norm limits')
+    if args.nearest < 0 or args.bad_limit < 0:
+        raise ValueError('nearest and bad-limit must be nonnegative')
 
     total_samples = 0
     print("Units: unchanged from producer; norm thresholds use those same units.")
@@ -222,24 +156,23 @@ def analyze(args: argparse.Namespace) -> int:
 
         total_samples += len(samples)
         norms = [sample.acc_norm for sample in samples]
-        bad = [sample for sample in samples if sample.acc_norm < args.min_norm or sample.acc_norm > args.max_norm]
+        if not all(map(math.isfinite, norms)):
+            raise ValueError(f'{topic}: non-finite acceleration norm')
+        low, high = min(range(len(samples)), key=norms.__getitem__), max(range(len(samples)), key=norms.__getitem__)
+        bad = [sample for sample, norm in zip(samples, norms) if not args.min_norm <= norm <= args.max_norm]
+        norms.sort()
+        percentiles = ' '.join(f'p{pct}={norms[round((len(norms) - 1) * pct / 100)]:.6f}'
+                               for pct in (1, 5, 50, 95, 99))
         print(f"\n{topic}")
         print(f"  samples: {len(samples)}")
-        print(
-            "  norm: "
-            f"min={min(norms):.6f} p1={percentile(norms, 1):.6f} "
-            f"p5={percentile(norms, 5):.6f} p50={percentile(norms, 50):.6f} "
-            f"p95={percentile(norms, 95):.6f} p99={percentile(norms, 99):.6f} "
-            f"max={max(norms):.6f}"
-        )
+        print(f"  norm: min={norms[0]:.6f} {percentiles} max={norms[-1]:.6f}")
         print(f"  bad_count: {len(bad)} using [{args.min_norm}, {args.max_norm}]")
-
-        for label, sample in (("min", min(samples, key=lambda item: item.acc_norm)), ("max", max(samples, key=lambda item: item.acc_norm))):
-            print_sample(f"  {label}", sample)
+        print_sample("  min", samples[low])
+        print_sample("  max", samples[high])
 
         if args.center:
             center_ns = parse_cst_time(args.center)
-            nearest = sorted(samples, key=lambda item: abs(item.log_time_ns - center_ns))[: args.nearest]
+            nearest = heapq.nsmallest(args.nearest, samples, key=lambda item: abs(item.log_time_ns - center_ns))
             print(f"  nearest_to_center:")
             for sample in nearest:
                 print_sample("   ", sample)
@@ -257,15 +190,7 @@ def analyze(args: argparse.Namespace) -> int:
 
 def logs(args: argparse.Namespace) -> int:
     mcap_path = Path(args.mcap)
-    start_ns = parse_cst_time(args.start) if args.start else None
-    end_ns = parse_cst_time(args.end) if args.end else None
-
-    if args.center:
-        center_ns = parse_cst_time(args.center)
-        window_ns = int(args.window_seconds * 1e9)
-        start_ns = center_ns - window_ns
-        end_ns = center_ns + window_ns
-
+    start_ns, end_ns = time_range(args)
     return 0 if print_logs(args, mcap_path, start_ns, end_ns) else 1
 
 
@@ -275,21 +200,19 @@ def print_logs(
     start_ns: int | None,
     end_ns: int | None,
 ) -> int:
-    log_topics = args.log_topics.split(",")
-    keywords = [item for item in (args.log_keywords or "").split(",") if item]
-    records = list(iter_log_records(mcap_path, log_topics, start_ns, end_ns))
-
+    log_topics = topic_names(args.log_topics)
+    keywords = [item.strip() for item in args.log_keywords.split(",") if item.strip()]
+    records = iter_log_records(mcap_path, log_topics, start_ns, end_ns)
     if keywords:
         lowered = [item.lower() for item in keywords]
-        records = [
-            record
-            for record in records
-            if any(keyword in record.message.lower() or keyword in record.name.lower() for keyword in lowered)
-        ]
+        records = (record for record in records
+                   if any(k in record.message.lower() or k in record.name.lower() for k in lowered))
 
-    records.sort(key=lambda record: (record.stamp_ns, record.topic, record.log_time_ns))
-    if args.log_limit > 0:
-        records = records[: args.log_limit]
+    def order(record):
+        return record.stamp_ns, record.topic, record.log_time_ns
+
+    # A limited log preview need not keep every matching batch in memory.
+    records = heapq.nsmallest(args.log_limit, records, key=order) if args.log_limit else sorted(records, key=order)
 
     print("\nlogs")
     print(f"  topics: {','.join(log_topics)}")
@@ -335,32 +258,29 @@ def main() -> int:
     analyze_parser = subparsers.add_parser("analyze", help="Analyze sensor_msgs/Imu topics")
     analyze_parser.add_argument("mcap")
     analyze_parser.add_argument("--topics", default="/imu_raw,/imu_raw_x5,/lidar_imu")
-    analyze_parser.add_argument("--start", help="CST start time, e.g. '2026-05-13 14:24:52.240'")
-    analyze_parser.add_argument("--end", help="CST end time, e.g. '2026-05-13 14:24:56.240'")
-    analyze_parser.add_argument("--center", help="CST center time; overrides --start/--end with --window-seconds")
-    analyze_parser.add_argument("--window-seconds", type=float, default=2.0)
     analyze_parser.add_argument("--min-norm", type=float, default=0.1)
     analyze_parser.add_argument("--max-norm", type=float, default=50.0)
     analyze_parser.add_argument("--nearest", type=int, default=12)
     analyze_parser.add_argument("--bad-limit", type=int, default=20)
     analyze_parser.add_argument("--include-logs", action=argparse.BooleanOptionalAction, default=True)
-    analyze_parser.add_argument("--log-topics", default="/x5/vlog,/s100/vlog")
-    analyze_parser.add_argument("--log-keywords", default="")
-    analyze_parser.add_argument("--log-limit", type=int, default=80)
     analyze_parser.set_defaults(func=analyze)
 
     logs_parser = subparsers.add_parser("logs", help="Decode rcl_interfaces/msg/Log topics")
     logs_parser.add_argument("mcap")
-    logs_parser.add_argument("--start", help="CST start time")
-    logs_parser.add_argument("--end", help="CST end time")
-    logs_parser.add_argument("--center", help="CST center time; overrides --start/--end with --window-seconds")
-    logs_parser.add_argument("--window-seconds", type=float, default=2.0)
-    logs_parser.add_argument("--log-topics", default="/x5/vlog,/s100/vlog")
-    logs_parser.add_argument("--log-keywords", default="")
-    logs_parser.add_argument("--log-limit", type=int, default=120)
     logs_parser.set_defaults(func=logs)
 
+    for command, limit in [(analyze_parser, 80), (logs_parser, 120)]:
+        command.add_argument("--start", help="CST start, inclusive, e.g. 2026-05-13 14:24:52.240")
+        command.add_argument("--end", help="CST end, exclusive")
+        command.add_argument("--center", help="CST center, overrides --start/--end")
+        command.add_argument("--window-seconds", type=float, default=2.0)
+        command.add_argument("--log-topics", default="/x5/vlog,/s100/vlog")
+        command.add_argument("--log-keywords", default="")
+        command.add_argument("--log-limit", type=int, default=limit, help="0 prints all matching logs")
+
     args = parser.parse_args()
+    if getattr(args, "log_limit", 0) < 0:
+        parser.error("log-limit must be nonnegative")
     try:
         return args.func(args)
     except (OSError, ValueError) as error:

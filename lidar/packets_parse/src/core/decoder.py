@@ -9,17 +9,7 @@ import math
 import numpy as np
 
 
-def crc32_mpeg2_padded(data, length):
-    """CRC32/MPEG-2 校验"""
-    crc = 0xFFFFFFFF
-    for i in range(length):
-        crc ^= (data[i] << 24)
-        for _ in range(8):
-            if crc & 0x80000000:
-                crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
-            else:
-                crc = (crc << 1) & 0xFFFFFFFF
-    return crc
+from sensor_tools.lidar import crc32_mpeg2 as crc32_mpeg2_padded, extract_sub_packets, parse_vanjee_packet_cdr
 
 
 class VanjeeDecoder:
@@ -58,88 +48,9 @@ class VanjeeDecoder:
         """正弦 (输入单位: 毫度)"""
         return cls._sin_table[angle_millideg % 360000]
     
-    @staticmethod
-    def parse_mcap_message(raw_data):
-        """
-        从 CDR 序列化的 VanjeelidarPacket 消息中提取 data 字段
-        
-        Args:
-            raw_data: 原始消息字节
-            
-        Returns:
-            bytes: 提取的数据字段，若失败返回 None
-        """
-        if len(raw_data) < 20:
-            return None
+    parse_mcap_message = staticmethod(parse_vanjee_packet_cdr)
+    extract_sub_packets = staticmethod(extract_sub_packets)
 
-        offset = 4  # skip CDR header
-        
-        # stamp.sec
-        offset += 4
-        # stamp.nanosec
-        offset += 4
-        # frame_id string
-        str_len = struct.unpack_from('<I', raw_data, offset)[0]
-        offset += 4
-        offset += str_len
-        # align to 4 bytes
-        offset = (offset + 3) & ~3
-        
-        # data sequence
-        data_len = struct.unpack_from('<I', raw_data, offset)[0]
-        offset += 4
-        data_bytes = raw_data[offset:offset + data_len]
-        
-        return data_bytes
-    
-    @staticmethod
-    def extract_sub_packets(data_bytes):
-        """
-        从原始 data 字节流中提取多个子数据包
-        
-        Args:
-            data_bytes: 原始数据流
-            
-        Returns:
-            list: [(type, data), ...] 其中 type 为 'pointcloud', 'imu' 等
-        """
-        packets = []
-        i = 0
-        while i < len(data_bytes):
-            if len(data_bytes) - i < 2:
-                break
-
-            if data_bytes[i] != 0xEE:
-                i += 1
-                continue
-
-            if data_bytes[i + 1] == 0xFF:
-                if len(data_bytes) - i < 6:
-                    break
-                data_type = data_bytes[i + 5]
-                if data_type == 0x00:
-                    # 点云包 80 字节
-                    if len(data_bytes) - i < 80:
-                        break
-                    packets.append(('pointcloud', data_bytes[i:i+80]))
-                    i += 80
-                elif data_type == 0x01:
-                    # IMU 包 34 字节
-                    if len(data_bytes) - i < 34:
-                        break
-                    i += 34
-                else:
-                    i += 1
-            elif data_bytes[i + 1] == 0xDD:
-                # 故障码包 41 字节
-                if len(data_bytes) - i < 41:
-                    break
-                i += 41
-            else:
-                i += 1
-
-        return packets
-    
     def decode_point_cloud_packet(self, pkt, vert_angles, horiz_angles):
         """
         解析单个 80 字节的点云数据包

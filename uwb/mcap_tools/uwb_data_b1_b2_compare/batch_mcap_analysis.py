@@ -21,41 +21,20 @@
  - 简要报告：uwb_analysis_report_latest.md
 """
 
-import re
 import argparse
 from pathlib import Path
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mcap_to_csv_cdr_correct import mcap_to_dataframe, detect_version_from_path
-from numpy.typing import ArrayLike
+from sensor_tools.uwb import (angle_signed_diff_vec, detect_version_from_path,
+                              mcap_to_dataframe, parse_truth_from_filename)
 
 DATASET_DIR = Path("UWB原始数据-216个数据")
 OUTPUT_ALL_CSV = Path("uwb_all_data_with_diffs.csv")
 OUTPUT_STATS_CSV = Path("uwb_diff_stats_summary.csv")
 REPORT_MD = Path("uwb_analysis_report_latest.md")
 CHART_DIR = Path("charts/comparison")
-
-
-def parse_truth_from_filename(filename: str):
-    """解析文件名获取 (distance_cm, angle_deg, height_cm)。
-    允许格式："50_30_25_0.mcap" 或类似，取前3个数字。
-    """
-    match = re.fullmatch(r'(-?\d+)_(-?\d+)_(-?\d+)_(-?\d+)\.mcap', filename)
-    nums = match.groups() if match else []
-    if len(nums) < 3:
-        raise ValueError(f"文件名无法解析出3个真值参数: {filename}")
-    dist_cm = int(nums[0])
-    angle_deg = int(nums[1])
-    height_cm = int(nums[2])
-    return dist_cm, angle_deg, height_cm
-
-
-def angle_signed_diff_vec(measured_deg: ArrayLike, truth_deg: float) -> np.ndarray:
-    """计算角度最小有符号差值，范围 [-180, 180)。"""
-    arr = np.asarray(measured_deg, dtype=float)
-    return ((arr - truth_deg + 180.0) % 360.0) - 180.0
 
 
 def ensure_dirs():

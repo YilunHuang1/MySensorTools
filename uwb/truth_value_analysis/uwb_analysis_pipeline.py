@@ -19,7 +19,8 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
-from typing import Union, List, Dict, Optional
+from typing import Optional
+from copy import deepcopy
 import argparse
 import json
 from fnmatch import fnmatch
@@ -28,16 +29,8 @@ from fnmatch import fnmatch
 CUR_DIR = Path(__file__).resolve().parent
 PARENT_DIR = CUR_DIR.parent
 
-_MCAP_IMPORT_ERROR: Optional[BaseException] = None
-try:
-    from mcap_to_csv_cdr_correct import mcap_to_dataframe, detect_version_from_path
-except Exception as e:
-    mcap_to_dataframe = None
-
-    def detect_version_from_path(_path: Path):
-        return 'unknown'
-
-    _MCAP_IMPORT_ERROR = e
+from sensor_tools.uwb import (angle_signed_diff_vec, detect_version_from_path,
+                              mcap_to_dataframe, parse_truth_from_filename as parse_bench_truth)
 
 ANALYSIS_ROOT = CUR_DIR
 RAW_DIR = ANALYSIS_ROOT / 'raw_data'
@@ -91,10 +84,6 @@ DEFAULT_CONFIG = {
         'angle_abs_diff_thresh_deg': ANGLE_ABS_DIFF_THRESH_DEG,
         'angle_rel_err_thresh': ANGLE_REL_ERR_THRESH,
     },
-    'error_handling': {
-        'on_missing_mcap': 'warn',
-        'on_parse_error': 'log',
-    },
 }
 
 
@@ -109,15 +98,23 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def load_config(source_dir: Optional[str] = None) -> dict:
-    cfg = DEFAULT_CONFIG
+    cfg = deepcopy(DEFAULT_CONFIG)
     cfg_path = ANALYSIS_ROOT / 'config.json'
-    try:
-        if cfg_path.exists():
-            user_cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
-            cfg = _deep_merge(cfg, user_cfg)
-    except Exception as e:
-        log_error('config_load', str(cfg_path), f'加载配置失败: {e}')
-    
+    if cfg_path.exists():
+        user_cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
+        if not isinstance(user_cfg, dict):
+            raise ValueError(f'{cfg_path} must contain a JSON object')
+        cfg = _deep_merge(cfg, user_cfg)
+    if not isinstance(cfg['thresholds'], dict) or not isinstance(cfg['raw_source_locator'], dict):
+        raise ValueError('thresholds and raw_source_locator must be objects')
+    for key in DEFAULT_CONFIG['thresholds']:
+        value = cfg['thresholds'][key]
+        if (type(value) not in (int, float) or not np.isfinite(value) or value < 0
+                or (key.startswith('eps_') and value == 0)):
+            raise ValueError(f'invalid threshold {key}: {value}')
+    if cfg['distance_unit'] not in ('m', 'cm') or not isinstance(cfg['prefer_filtered'], bool):
+        raise ValueError('expected distance_unit m/cm and boolean prefer_filtered')
+
     # 如果通过命令行指定了源目录，则覆盖配置
     if source_dir:
         cfg['raw_source_locator']['extra_paths'] = [source_dir]
@@ -189,66 +186,48 @@ def locate_raw_data_dirs(cfg: dict) -> list:
     return unique
 
 
-def copy_mcap_to_raw(source_dirs, recursive: bool = False):
-    """Copy this run's inputs; refuse basename collisions instead of mixing runs."""
-    sources = sorted({p.resolve() for root in source_dirs
-                      for p in (root.rglob('*.mcap') if recursive else root.glob('*.mcap'))})
-    names = [p.name for p in sources]
-    if len(names) != len(set(names)):
+def copy_mcap_to_raw(source_dirs, recursive: bool = False, *, clean=False):
+    """Validate the whole input set before touching the previous run."""
+    if RAW_DIR.is_symlink():
+        raise ValueError('refusing to write through a raw_data symlink')
+    raw = RAW_DIR.resolve()
+    sources = set()
+    for directory in source_dirs:
+        root = directory.resolve()
+        if root.is_relative_to(raw) or (recursive and raw.is_relative_to(root)):
+            raise ValueError(f'输入和 raw_data 目录重叠，请指定独立的 --output-dir: {root}')
+        files = root.rglob('*.mcap') if recursive else root.glob('*.mcap')
+        found = {p.resolve() for p in files if p.is_file()}
+        if not found:
+            raise ValueError(f'No MCAP inputs found in {root}')
+        if any(p.is_relative_to(raw) for p in found):
+            raise ValueError('input links back into raw_data')
+        sources.update(found)
+    if not sources:
+        raise ValueError('No MCAP inputs found')
+    if len({p.name.casefold() for p in sources}) != len(sources):
         raise ValueError('Duplicate MCAP filenames across sources; analyze those sources separately')
+    if clean and RAW_DIR.exists():
+        shutil.rmtree(RAW_DIR)
     files = []
-    for source in sources:
+    for source in sorted(sources):
         destination = RAW_DIR / source.stem / source.name
+        if destination.parent.is_symlink() or destination.is_symlink():
+            raise ValueError(f'refusing to overwrite symlink: {destination}')
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if source != destination.resolve():
-            shutil.copy2(source, destination)
+        shutil.copy2(source, destination)
         files.append(destination)
     return files
 
-# 新增：从文件名解析真值（距离cm、角度deg、可选高度cm），返回统一单位
-import re
 
 def parse_truth_from_filename(fp: Path) -> dict:
-    """从文件名中解析真值，文件名格式应为：距离_角度_高度_序号.mcap。
-    距离单位：cm（输出为 m）；角度单位：deg（归一化到 [0, 360)）；高度单位：cm。
-    返回：{'truth_distance_m': float|np.nan, 'truth_angle_deg': float|np.nan, 'truth_height_cm': float|np.nan}
-    """
-    stem = fp.stem if isinstance(fp, Path) else str(fp).split('.')[0]
-
-    parts = stem.split('_')
-    if len(parts) >= 4:
-        try:
-            dist_cm = float(parts[0])
-            ang_deg = float(parts[1])
-            height_cm = float(parts[2])
-            ang_deg = float(((ang_deg % 360) + 360) % 360)
-            return {
-                'truth_distance_m': dist_cm / 100.0,
-                'truth_angle_deg': ang_deg,
-                'truth_height_cm': height_cm,
-            }
-        except Exception:
-            pass
-
-    nums = re.findall(r"-?\d+(?:\.\d+)?", stem)
-    if len(nums) < 2:
-        return {'truth_distance_m': np.nan, 'truth_angle_deg': np.nan, 'truth_height_cm': np.nan}
+    """Unknown recording names still support measurement statistics, without invented truth."""
     try:
-        dist_cm = float(nums[0])
-        ang_deg = float(nums[1])
-        ang_deg = float(((ang_deg % 360) + 360) % 360)
-
-        height_cm = np.nan
-        if len(nums) >= 3:
-            height_cm = float(nums[2])
-
-        return {
-            'truth_distance_m': dist_cm / 100.0,
-            'truth_angle_deg': ang_deg,
-            'truth_height_cm': height_cm,
-        }
-    except Exception:
-        return {'truth_distance_m': np.nan, 'truth_angle_deg': np.nan, 'truth_height_cm': np.nan}
+        dist_cm, angle_deg, height_cm = parse_bench_truth(fp)
+    except ValueError:
+        dist_cm = angle_deg = height_cm = np.nan
+    return dict(truth_distance_m=dist_cm / 100.0, truth_angle_deg=angle_deg % 360.0,
+                truth_height_cm=height_cm)
 
 
 def log_error(error_type: str, subject: str, message: str):
@@ -349,17 +328,22 @@ def distance_series_m(df: pd.DataFrame, cfg: dict) -> pd.Series:
     return s
 
 
+def stats_with_median(s: pd.Series):
+    s = s.dropna().astype(float)
+    if s.empty:
+        return {'mean': np.nan, 'std': np.nan, 'max': np.nan, 'min': np.nan, 'median': np.nan}
+    return {
+        'mean': float(s.mean()),
+        'std': float(s.std(ddof=1)) if len(s) > 1 else 0.0,
+        'max': float(s.max()),
+        'min': float(s.min()),
+        'median': float(s.median()),
+    }
+
+
 def detect_version_by_angles(df: pd.DataFrame, fallback: str = 'unknown') -> str:
     """Angle sign is a convention, not proof of firmware/hardware version."""
     return fallback if fallback in ('007', '062') else 'unknown'
-
-
-def angle_signed_diff_vec(measured_deg: Union[pd.Series, np.ndarray], truth_deg: float) -> np.ndarray:
-    """环形最小有符号差值，范围 [-180, 180)。"""
-    arr = measured_deg.to_numpy(dtype=float) if isinstance(measured_deg, pd.Series) else np.asarray(measured_deg, dtype=float)
-    if np.isnan(truth_deg):
-        return np.full_like(arr, np.nan, dtype=float)
-    return ((arr - truth_deg + 180.0) % 360.0) - 180.0
 
 
 def generate_angle_error_visualizations(
@@ -435,13 +419,18 @@ def series_stats(series: pd.Series):
     }
 
 
-def process_one_file(mcap_path: Path, cfg: dict) -> dict:
+def read_measurements(mcap_path: Path, cfg: dict) -> pd.DataFrame:
     try:
         df = mcap_to_dataframe(mcap_path, topic_name=str(cfg.get('topic_name', '/uwb/data')))
     except Exception as e:
         log_error('parse_mcap', str(mcap_path), f'解析失败: {e}')
         df = pd.DataFrame()
+    return df
 
+
+def process_one_file(mcap_path: Path, cfg: dict, df=None) -> dict:
+    if df is None:
+        df = read_measurements(mcap_path, cfg)
     if df.empty:
         return {
             'file_name': mcap_path.name,
@@ -538,17 +527,6 @@ def process_one_file(mcap_path: Path, cfg: dict) -> dict:
     ang_stat = series_stats(ang_deg)
 
     # 差值统计分布
-    def stats_with_median(s: pd.Series):
-        s = s.dropna().astype(float)
-        if s.empty:
-            return {'mean': np.nan, 'std': np.nan, 'max': np.nan, 'min': np.nan, 'median': np.nan}
-        return {
-            'mean': float(s.mean()),
-            'std': float(s.std(ddof=1)) if len(s) > 1 else 0.0,
-            'max': float(s.max()),
-            'min': float(s.min()),
-            'median': float(s.median()),
-        }
 
     dist_diff_stat = stats_with_median(dist_abs_diff_m)
     ang_diff_stat = stats_with_median(ang_abs_diff_deg)
@@ -616,7 +594,7 @@ def write_diff_stats_doc(cfg: dict):
         '本文档说明在 UWB 数据分析中新增的与真值相关的差值与误差统计方法，以及异常检测规则。',
         '',
         '## 真值解析',
-        '- 从文件名解析顺序：`距离_cm`、`角度_deg`、`(高度_cm)`、`0`。仅使用距离与角度作为真值。',
+        '- 文件名按 `距离_角度_高度_序号.mcap` 解析，前三项单位依次为 cm、度、cm。高度仅用于筛选。',
         '- 距离真值统一到 `米`，角度真值统一到 `[0, 360)`。',
         '',
         '## 指标定义',
@@ -712,17 +690,6 @@ def generate_individual_accuracy_report(mcap_path: Path, df: pd.DataFrame, cfg: 
     analysis_df.to_csv(detail_csv_path, index=False)
     
     # 生成统计摘要
-    def stats_with_median(s: pd.Series):
-        s = s.dropna().astype(float)
-        if s.empty:
-            return {'mean': np.nan, 'std': np.nan, 'max': np.nan, 'min': np.nan, 'median': np.nan}
-        return {
-            'mean': float(s.mean()),
-            'std': float(s.std(ddof=1)) if len(s) > 1 else 0.0,
-            'max': float(s.max()),
-            'min': float(s.min()),
-            'median': float(s.median()),
-        }
     
     dist_diff_stats = stats_with_median(dist_abs_diff_m)
     ang_diff_stats = stats_with_median(ang_abs_diff_deg)
@@ -1086,18 +1053,6 @@ def overall_analysis(stats_rows: list, raw_series_pool: dict, cfg: dict):
     dist_rel_all = pd.concat(raw_series_pool['dist_rel_err_pct'], ignore_index=True) if raw_series_pool['dist_rel_err_pct'] else pd.Series(dtype=float)
     ang_rel_all = pd.concat(raw_series_pool['angle_rel_err_pct'], ignore_index=True) if raw_series_pool['angle_rel_err_pct'] else pd.Series(dtype=float)
 
-    def stats_with_median(s: pd.Series):
-        s = s.dropna().astype(float)
-        if s.empty:
-            return {'mean': np.nan, 'std': np.nan, 'min': np.nan, 'max': np.nan, 'median': np.nan}
-        return {
-            'mean': float(s.mean()),
-            'std': float(s.std(ddof=1)) if len(s) > 1 else 0.0,
-            'min': float(s.min()),
-            'max': float(s.max()),
-            'median': float(s.median()),
-        }
-
     dist_abs_overall = stats_with_median(dist_abs_all)
     ang_abs_overall = stats_with_median(ang_abs_all)
     dist_rel_overall = stats_with_median(dist_rel_all)
@@ -1334,7 +1289,10 @@ def parse_args():
     parser.add_argument('--output-dir', type=Path, help='Analysis root (raw copies and processed results)')
     parser.add_argument('--self-test', action='store_true', help='运行自检（不依赖mcap数据），验证文件名解析与角度误差计算')
     parser.set_defaults(prefer_filtered=None)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.filter_height is not None and not np.isfinite(args.filter_height):
+        parser.error('--filter-height must be finite')
+    return args
 
 
 def main():
@@ -1354,20 +1312,6 @@ def main():
         ok = run_self_tests()
         print(f"自检报告已生成: {OVERALL_DIR / 'self_test_report.md'}")
         sys.exit(0 if ok else 2)
-
-    if mcap_to_dataframe is None:
-        print("错误: 当前环境缺少 MCAP 解析依赖，无法进行数据分析。")
-        print(f"导入失败原因: {_MCAP_IMPORT_ERROR}")
-        print("请安装依赖后重试：")
-        print("  python -m pip install mcap")
-        sys.exit(1)
-
-    # 清理旧数据（如果指定）
-    if args.clean:
-        if RAW_DIR.exists():
-            print(f"清理旧的 raw_data 目录: {RAW_DIR}")
-            shutil.rmtree(RAW_DIR)
-            RAW_DIR.mkdir(parents=True, exist_ok=True)
 
     # 覆盖配置（可选）
     if args.topic_name:
@@ -1402,10 +1346,8 @@ def main():
             sys.exit(1)
 
     recursive_flag = args.recursive or bool(cfg['raw_source_locator'].get('recursive', False))
-    src_files = copy_mcap_to_raw(source_dirs, recursive=recursive_flag)
+    src_files = copy_mcap_to_raw(source_dirs, recursive=recursive_flag, clean=args.clean)
     print(f"已复制/就绪 .mcap 文件数: {len(src_files)}")
-    if not src_files:
-        raise ValueError('No MCAP inputs found')
 
     # 遍历 raw_data 下每个文件夹进行统计
     stats_rows = []
@@ -1429,42 +1371,41 @@ def main():
         
         filtered_files += 1
         print(f"处理: {mcap_path.name}")
-        row = process_one_file(mcap_path, cfg)
-        stats_rows.append(row)
+        # Reuse the same decoded samples for statistics, plots and aggregate reports.
+        df = read_measurements(mcap_path, cfg)
+        stats_rows.append(process_one_file(mcap_path, cfg, df))
+        if df.empty:
+            continue
         
         # 生成单独的准度分析报告
         try:
-            df = mcap_to_dataframe(mcap_path, topic_name=str(cfg.get('topic_name', '/uwb/data')))
-            if not df.empty:
-                accuracy_report = generate_individual_accuracy_report(mcap_path, df, cfg)
-                accuracy_reports.append(accuracy_report)
-                print(f"  ✓ 准度报告已生成: {Path(accuracy_report['report_path']).name}")
+            accuracy_report = generate_individual_accuracy_report(mcap_path, df, cfg)
+            accuracy_reports.append(accuracy_report)
+            print(f"  ✓ 准度报告已生成: {Path(accuracy_report['report_path']).name}")
         except Exception as e:
             log_error('accuracy_report', str(mcap_path), f'生成准度报告失败: {e}')
             print(f"  ⚠ 准度报告生成失败: {e}")
 
         # 汇总原始与差值序列（用于总体分布）
         try:
-            df = mcap_to_dataframe(mcap_path, topic_name=str(cfg.get('topic_name', '/uwb/data')))
-            if not df.empty:
-                dist_m = distance_series_m(df, cfg).astype(float)
-                ang_deg = angle_series(df, cfg).astype(float)
-                raw_series_pool['distance'].append(dist_m)
-                raw_series_pool['angle'].append(ang_deg)
+            dist_m = distance_series_m(df, cfg).astype(float)
+            ang_deg = angle_series(df, cfg).astype(float)
+            raw_series_pool['distance'].append(dist_m)
+            raw_series_pool['angle'].append(ang_deg)
 
-                truth = parse_truth_from_filename(mcap_path)
-                td = float(truth['truth_distance_m']) if not np.isnan(truth['truth_distance_m']) else np.nan
-                ta = float(truth['truth_angle_deg']) if not np.isnan(truth['truth_angle_deg']) else np.nan
-                eps_distance = float(cfg['thresholds'].get('eps_distance', EPS_DISTANCE))
-                eps_angle = float(cfg['thresholds'].get('eps_angle', EPS_ANGLE))
-                if not np.isnan(td):
-                    dist_abs = (dist_m - td).abs()
-                    raw_series_pool['dist_abs_diff_m'].append(dist_abs)
-                    raw_series_pool['dist_rel_err_pct'].append(dist_abs / max(eps_distance, abs(td)))
-                if not np.isnan(ta):
-                    ang_abs = pd.Series(np.abs(angle_signed_diff_vec(ang_deg, ta)), index=ang_deg.index)
-                    raw_series_pool['angle_abs_diff_deg'].append(ang_abs)
-                    raw_series_pool['angle_rel_err_pct'].append(ang_abs / max(eps_angle, abs(ta)))
+            truth = parse_truth_from_filename(mcap_path)
+            td = float(truth['truth_distance_m']) if not np.isnan(truth['truth_distance_m']) else np.nan
+            ta = float(truth['truth_angle_deg']) if not np.isnan(truth['truth_angle_deg']) else np.nan
+            eps_distance = float(cfg['thresholds'].get('eps_distance', EPS_DISTANCE))
+            eps_angle = float(cfg['thresholds'].get('eps_angle', EPS_ANGLE))
+            if not np.isnan(td):
+                dist_abs = (dist_m - td).abs()
+                raw_series_pool['dist_abs_diff_m'].append(dist_abs)
+                raw_series_pool['dist_rel_err_pct'].append(dist_abs / max(eps_distance, abs(td)))
+            if not np.isnan(ta):
+                ang_abs = pd.Series(np.abs(angle_signed_diff_vec(ang_deg, ta)), index=ang_deg.index)
+                raw_series_pool['angle_abs_diff_deg'].append(ang_abs)
+                raw_series_pool['angle_rel_err_pct'].append(ang_abs / max(eps_angle, abs(ta)))
         except Exception as e:
             log_error('aggregate_series', str(mcap_path), f'汇总序列失败: {e}')
 

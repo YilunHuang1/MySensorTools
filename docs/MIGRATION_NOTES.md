@@ -1,6 +1,6 @@
 # Migration Notes
 
-This repository is a cleaned tool-only extraction from `/Users/yilunhuang/vita-project`.
+This repository collects the standalone tools from the sensor development workspace.
 
 Included:
 - Source code for sensor analysis, diagnosis, plotting, conversion, and smoke tests.
@@ -14,10 +14,15 @@ Excluded intentionally:
 - Vendor binary packages and shared libraries.
 - Duplicate or hardcoded experimental scripts that were replaced by consolidated tools.
 
-Consolidations:
+## Consolidations
+
+- [tools.json](../tools.json) owns command names and copied-file mappings. See [standalone directories](INDEPENDENT_TOOLS.md).
+- The two XYZI extractors share frame assembly. Timestamped extraction keeps the separate per-channel timing models.
+- Raw UWB export and confidence-filtered CSV export share the decoder. The two outputs have different filtering contracts.
+- Pinhole and fisheye ring scripts keep separate model validation while sharing the calibration parser and renderer.
 - UWB ad-hoc 2D/3D plotting scripts were replaced by `uwb/visualization/plot_uwb_csv.py`.
 - Camera EEPROM parsing is kept as `camera/eeprom/parse_eeprom.py`; the misspelled duplicate `parse_epprom.py` was dropped.
-- IMU MCAP analysis is kept in `imu/mcap_analysis/analyze_imu_mcap.py`; the duplicate copy under Codex skill docs is documentation context only.
+- IMU MCAP analysis is kept in `imu/mcap_analysis/analyze_imu_mcap.py`; the standalone skill copy is synchronized by `python3 tools.py sync --write`.
 
 Repository maintenance rule:
 - Put new reusable code under the relevant sensor directory.

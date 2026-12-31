@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """可视化 PCD 点云帧 - 支持 Open3D 或 Matplotlib 后端"""
-import sys
 from pathlib import Path
-import os
-import glob
+from sensor_tools.pcd import frame_files, xyzi as read_pcd_binary
 import argparse
 import numpy as np
 
@@ -15,7 +13,7 @@ def visualize_with_open3d(pcd_path, frame_idx, points):
     except ImportError:
         return False
 
-    print(f"使用 Open3D 后端...")
+    print("使用 Open3D 后端...")
     pcd = o3d.geometry.PointCloud()
     pcd.points = o3d.utility.Vector3dVector(points[:, :3])
 
@@ -47,11 +45,10 @@ def visualize_with_matplotlib(pcd_path, frame_idx, points, output=None):
     """使用 Matplotlib 可视化（备用）"""
     try:
         import matplotlib.pyplot as plt
-        from mpl_toolkits.mplot3d import Axes3D
     except ImportError:
         return False
 
-    print(f"使用 Matplotlib 后端...")
+    print("使用 Matplotlib 后端...")
 
     # 按高度着色
     z_min, z_max = points[:, 2].min(), points[:, 2].max()
@@ -87,38 +84,32 @@ def visualize_with_matplotlib(pcd_path, frame_idx, points, output=None):
     return True
 
 
-def read_pcd_binary(pcd_path):
-    """Read XYZI from either ASCII or binary PCD, honoring the declared types."""
-    from sensor_tools.pcd import xyzi
-    return xyzi(pcd_path)
+def select_frame(directory, index):
+    frames = frame_files(directory)
+    if not frames:
+        raise ValueError(f'no frame_N PCD files in {directory}')
+    if index is None:
+        index = frames[0][0]
+    matches = [path for number, path in frames if number == index]
+    if not matches:
+        raise ValueError(f'frame {index} missing, available range {frames[0][0]} to {frames[-1][0]}')
+    if len(matches) != 1:
+        raise ValueError(f'multiple files match frame {index}')
+    return index, matches[0]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Visualize one PCD frame")
-    parser.add_argument("frame_idx", nargs="?", type=int, default=10, help="Frame index")
+    parser.add_argument("frame_idx", nargs="?", type=int, help="Frame number (default: first available)")
     parser.add_argument("--pcd-dir", default="pcd_output", help="Directory containing frame_XXXX.pcd")
     parser.add_argument("--output", help="Save a PNG using the headless Matplotlib backend")
     args = parser.parse_args()
     if args.output:
         import matplotlib
         matplotlib.use("Agg")
-    pcd_dir = args.pcd_dir
-
-    # 选择要可视化的帧
-    frame_idx = args.frame_idx
-    candidates = sorted(Path(pcd_dir).glob(f'frame_{frame_idx:04d}*.pcd'))
-    if len(candidates) > 1:
-        raise SystemExit('error: multiple files match this frame index')
-    pcd_path = str(candidates[0]) if candidates else os.path.join(pcd_dir, f'frame_{frame_idx:04d}.pcd')
-
-    if not os.path.exists(pcd_path):
-        print(f"❌ 文件不存在: {pcd_path}")
-        files = sorted(glob.glob(os.path.join(pcd_dir, '*.pcd')))
-        print(f"✓ 可用帧: {len(files)} 个")
-        if files:
-            print(f"  第一帧: {os.path.basename(files[0])}")
-            print(f"  最后帧: {os.path.basename(files[-1])}")
-        raise SystemExit(1)
+    frame_idx, pcd_path = select_frame(args.pcd_dir, args.frame_idx)
+    if args.output and Path(args.output).resolve() == pcd_path.resolve():
+        parser.error('output must differ from input')
 
     print(f"📂 加载: {pcd_path}")
     points = read_pcd_binary(pcd_path)
@@ -142,12 +133,11 @@ def main():
     elif visualize_with_matplotlib(pcd_path, frame_idx, points):
         return
     else:
-        print("❌ 错误: 未找到可视化库 (需要 open3d 或 matplotlib)")
-        print("   请运行以下命令安装:")
-        print("   conda install open3d")
-        print("   或")
-        print("   pip install matplotlib")
+        raise SystemExit('Install open3d or matplotlib to visualize point clouds')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (OSError, ValueError, ImportError) as error:
+        raise SystemExit(f'error: {error}')

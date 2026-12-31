@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import json
 import re
 import shutil
 import sys
@@ -37,7 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "inputs",
         nargs="*",
-        help="Files or directories to include. Directories are scanned one level recursively.",
+        help="Files or directories to include. Directories are scanned recursively.",
     )
     parser.add_argument("--case-id", help="Case id. Defaults to timestamp plus inferred sensor.")
     parser.add_argument("--title", help="Human-readable title.")
@@ -144,8 +145,7 @@ def place_file(source: Path, dest: Path, copy: bool) -> None:
 
 
 def yaml_scalar(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+    return json.dumps(str(value), ensure_ascii=False)
 
 
 def yaml_block_list(items: list[str], indent: int = 2) -> str:
@@ -180,8 +180,8 @@ def write_issue_yaml(
         f"created_at_cst: {yaml_scalar(created)}",
         "",
         "repository:",
-        f"  primary_codebase: {PRIMARY_CODEBASE}",
-        f"  tools_root: {TOOLS_ROOT}",
+        f"  primary_codebase: {yaml_scalar(PRIMARY_CODEBASE)}",
+        f"  tools_root: {yaml_scalar(TOOLS_ROOT)}",
         "",
         "problem:",
         f"  problem_time_cst: {yaml_scalar(problem_time or 'TODO')}",
@@ -201,13 +201,13 @@ def write_issue_yaml(
     if data_files:
         content += "  files:\n"
         for file_path in data_files:
-            content += f"    - path: data/{file_path.name}\n"
+            content += f"    - path: {yaml_scalar('data/' + file_path.name)}\n"
     else:
         content += "  files: []\n"
     if screenshot_files:
         content += "  screenshots:\n"
         for file_path in screenshot_files:
-            content += f"    - screenshots/{file_path.name}\n"
+            content += f"    - {yaml_scalar('screenshots/' + file_path.name)}\n"
     else:
         content += "  screenshots: []\n"
     content += "  logs:\n"
@@ -256,7 +256,19 @@ def main() -> int:
     global PRIMARY_CODEBASE
     args = parse_args()
     PRIMARY_CODEBASE = args.codebase
-    data_files, screenshot_files = collect_inputs(args.inputs)
+    try:
+        data_files, screenshot_files = collect_inputs(args.inputs)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 2
+    # Case manifests use basenames. Never silently discard a second capture with the same name.
+    for files in (data_files, screenshot_files):
+        names = set()
+        for source in files:
+            if source.name.casefold() in names:
+                print(f'duplicate input filename: {source.name}', file=sys.stderr)
+                return 2
+            names.add(source.name.casefold())
     text = scan_text(data_files)
     primary_skill, sensor, _ = infer_sensor(" ".join([args.symptom or "", text]), data_files + screenshot_files)
     timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -10,8 +10,8 @@ TLV: Type(u8) + Length(u8) + Value(u8[Length]), Value 小端。
 import struct
 import time
 import threading
-from typing import Optional, List, Tuple, Callable
-from dataclasses import dataclass, field
+from typing import Optional, List
+from dataclasses import dataclass
 
 import serial
 from sensor_tools.uwb_serial import tlvs as decode_tlvs

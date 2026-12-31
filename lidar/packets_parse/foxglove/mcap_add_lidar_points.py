@@ -24,7 +24,10 @@ import struct
 import math
 import time
 import tempfile
-from sensor_tools.lidar import iter_packet_messages
+from sensor_tools.lidar import (
+    crc32_mpeg2 as crc32mpeg2, extract_sub_packets as point_packets, iter_packet_messages,
+    load_angle_calibration as load_calibration, parse_vanjee_packet_cdr,
+)
 import argparse
 from pathlib import Path
 
@@ -113,69 +116,12 @@ def COS(angle_millideg):
 def SIN(angle_millideg):
     return _sin_table[int(angle_millideg) % 360000]
 
-# ── 校准文件加载 ──────────────────────────────────────────────────────────────
-def load_calibration(csv_path):
-    vert_angles  = []
-    horiz_angles = []
-    with open(csv_path, 'r') as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            parts = line.split(',')
-            vert_angles.append(int(float(parts[0]) * 1000))   # 毫度
-            horiz_angles.append(int(float(parts[1]) * 1000))  # 毫度
-    return vert_angles, horiz_angles
+parse_cdr = parse_vanjee_packet_cdr
 
-# ── CRC32/MPEG-2 ──────────────────────────────────────────────────────────────
-def crc32mpeg2(data, length):
-    crc = 0xFFFFFFFF
-    for i in range(length):
-        crc ^= (data[i] << 24)
-        for _ in range(8):
-            if crc & 0x80000000:
-                crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
-            else:
-                crc = (crc << 1) & 0xFFFFFFFF
-    return crc
 
-# ── CDR 解析 ──────────────────────────────────────────────────────────────────
-def parse_cdr(raw_data):
-    if len(raw_data) < 20:
-        return None
-    offset = 4  # skip CDR header
-    offset += 8  # stamp.sec + stamp.nanosec
-    str_len = struct.unpack_from('<I', raw_data, offset)[0]
-    offset += 4 + str_len
-    offset = (offset + 3) & ~3
-    data_len = struct.unpack_from('<I', raw_data, offset)[0]
-    offset += 4
-    return raw_data[offset:offset + data_len]
-
-# ── 子包扫描 ──────────────────────────────────────────────────────────────────
 def extract_sub_packets(data):
-    packets = []
-    i = 0
-    while i < len(data) - 1:
-        if data[i] != 0xEE:
-            i += 1
-            continue
-        if data[i + 1] == 0xFF:
-            if i + 6 > len(data):
-                break
-            dtype = data[i + 5]
-            if dtype == 0x00 and i + 80 <= len(data):
-                packets.append(data[i:i+80])
-                i += 80
-            elif dtype == 0x01 and i + 34 <= len(data):
-                i += 34
-            else:
-                i += 1
-        elif data[i + 1] == 0xDD:
-            i += 41 if i + 41 <= len(data) else 1
-        else:
-            i += 1
-    return packets
+    return [packet for _, packet in point_packets(data)]
+
 
 # ── 80 字节点云包解析 ─────────────────────────────────────────────────────────
 def decode_packet(pkt, vert_angles, horiz_angles):
@@ -207,22 +153,7 @@ def decode_packet(pkt, vert_angles, horiz_angles):
 
     return azimuth, points
 
-# ── 序列化 sensor_msgs/PointCloud2 (CDR) ─────────────────────────────────────
-#
-# CDR layout (little-endian):
-#   [0:4]   CDR encapsulation  0x00 0x01 0x00 0x00
-#   header.stamp.sec     (int32)
-#   header.stamp.nanosec (uint32)
-#   header.frame_id      (uint32 len + bytes + padding)
-#   height    (uint32)  = 1
-#   width     (uint32)  = N (点数)
-#   fields[]  (sequence): 4 个 PointField
-#   is_bigendian (bool, 1 byte, padded to 1)
-#   point_step   (uint32) = 16
-#   row_step     (uint32) = N * 16
-#   data[]       (sequence: uint32 len + raw bytes)
-#   is_dense     (bool)
-#
+
 def encode_foxglove_pointcloud(timestamp_ns, points):
     """
     序列化为 foxglove.PointCloud JSON 消息。
@@ -304,7 +235,10 @@ def main():
 
     # 初始化
     init_trig_tables()
-    vert_angles, horiz_angles = load_calibration(calib_path)
+    try:
+        vert_angles, horiz_angles = load_calibration(calib_path)
+    except (ValueError, OSError) as error:
+        parser.exit(1, f'error: {error}\n')
     print(f"  通道数: {len(vert_angles)}")
 
     t_start = time.time()

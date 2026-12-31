@@ -6,13 +6,9 @@ import contextlib
 import os
 import tempfile
 
-from sensor_tools.mcap import iter_records, log_entries, topic_matches
+from sensor_tools.mcap import iter_records, log_entries, log_level_name as get_log_level_str, topic_matches
 
 DEFAULT_TOPIC_MAPPING = {'/x5/vlog': 'x5_vlog.txt', '/s100/vlog': 's100_vlog.txt'}
-
-
-def get_log_level_str(level):
-    return {0: 'UNKNOWN', 10: 'DEBUG', 20: 'INFO', 30: 'WARN', 40: 'ERROR', 50: 'FATAL'}.get(level, str(level))
 
 
 def extract_logs(bag_file: str, output_dir: str, topic_mapping: dict[str, str]):
@@ -22,6 +18,8 @@ def extract_logs(bag_file: str, output_dir: str, topic_mapping: dict[str, str]):
     if len(set(topic_mapping.values())) != len(topic_mapping):
         raise ValueError('output filenames must be unique')
     for filename in topic_mapping.values():
+        if (output / filename).resolve() == Path(bag_file).resolve():
+            raise ValueError('log output must differ from the input recording')
         if Path(filename).name != filename or filename in ('', '.', '..'):
             raise ValueError('output filenames must be simple basenames')
     output.mkdir(parents=True, exist_ok=True)
@@ -29,7 +27,7 @@ def extract_logs(bag_file: str, output_dir: str, topic_mapping: dict[str, str]):
     try:
         with contextlib.ExitStack() as stack:
             for record in iter_records(bag_file, topic_mapping):
-                for topic, filename in topic_mapping.items():
+                for topic in topic_mapping:
                     if not topic_matches(record.topic, topic):
                         continue
                     for stamp, level, name, message, _, _, _ in log_entries(record):
@@ -65,6 +63,8 @@ def main():
             topic, sep, filename = item.partition('=')
             if not sep or not topic or not filename:
                 parser.error(f'invalid --topic mapping: {item}')
+            if topic in mapping:
+                parser.error(f'duplicate topic: {topic}')
             mapping[topic] = filename
     try:
         extract_logs(args.mcap, args.output_dir, mapping)

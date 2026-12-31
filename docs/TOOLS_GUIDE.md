@@ -1,5 +1,10 @@
 # Sensor tools: Aorta and historical ROS MCAP
 
+From a checkout, run `python3 tools.py list` to find commands or filter by name,
+description or script path. For example, `python3 tools.py run uwb-clean` shows
+the options for the filtered export. Add the input and flags after the name.
+The launcher preserves the current working directory and script exit status.
+
 Use Python 3.10+. Copy the tool folder you need, including its runtime/config
 subdirectories, and install its local requirements:
 
@@ -77,15 +82,18 @@ python camera/eeprom/parse_eeprom.py --file eeprom_dump.txt
 python camera/isp_json/compare_json.py before.json after.json
 ```
 
-Use each entry's `--help` for options (the JSON comparison takes two positional
-files). Calibration utilities accept legacy matrices and current `cameras[]` YAML;
+Use each entry's `--help` for options. For large ISP JSON files, use
+`--summary` or `--limit 10` to count all changes and bound the printed detail. Calibration utilities accept legacy matrices and current `cameras[]` YAML;
 pinhole radial/tangential and equidistant models are handled separately. Bundled
 calibration tables and ISP/driver snippets are historical references, not proof of
 the current robot's deployed values. EEPROM serial extraction can be heuristic and
 is labeled as such.
 
 UWB truth/batch tools use their documented filename convention as supplied ground
-truth. Vendor comparison retains its historical Feirui/Quanji scene names and the
+truth in `distance_cm_angle_deg_height_cm_index` order, for example `50_30_25_0.mcap`.
+Unstructured filenames never supply ground truth. A positive `pos_confidence_min`
+in `uwb-clean` excludes missing confidence values. Use `uwb-csv` to retain all
+ranging frames without these filters. Vendor comparison retains its historical Feirui/Quanji scene names and the
 explicit +60° Quanji mounting offset. Those scene assumptions do not come from
 Aorta and must match the dataset. Unknown firmware stays unknown.
 

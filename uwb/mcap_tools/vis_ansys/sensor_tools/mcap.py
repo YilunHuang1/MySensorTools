@@ -1,13 +1,15 @@
 """Schema-aware MCAP iteration; preserve recorded and source timestamps separately."""
 from __future__ import annotations
 
-import hashlib
+from contextlib import contextmanager
+from inspect import signature
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from mcap.reader import make_reader
+from mcap.exceptions import McapError
+from mcap.reader import NonSeekingReader, make_reader
 
 from .flatbuffer import DecodeError, Schema
 
@@ -59,7 +61,8 @@ class Decoder:
         if encoding in ('flatbuffer', 'flatbuffers'):
             if schema.encoding.lower() not in ('flatbuffer', 'flatbuffers'):
                 raise DecodeError(f'{channel.topic}: incompatible schema encoding {schema.encoding}')
-            key = hashlib.sha256(schema.data).digest()
+            # Immutable schema bytes cache their hash. Avoid rehashing the full BFBS per sample.
+            key = schema.data
             if key not in self.schemas:
                 self.schemas[key] = Schema(schema.data)
             return self.schemas[key].decode(data)
@@ -97,11 +100,25 @@ class Record:
     data: dict
 
 
+@contextmanager
+def open_messages(path):
+    """Use a linear reader when a valid recording omits repeated channels or schemas."""
+    try:
+        with Path(path).open('rb') as stream:
+            reader = make_reader(stream)
+            summary = reader.get_summary()
+            if not summary or not summary.channels or any(
+                    c.schema_id and c.schema_id not in summary.schemas for c in summary.channels.values()):
+                stream.seek(0)
+                reader = NonSeekingReader(stream)
+            yield reader, summary
+    except (McapError, EOFError) as error:
+        raise DecodeError(f'{path}: invalid MCAP ({type(error).__name__}): {error}') from error
+
+
 def channels(path):
-    with Path(path).open('rb') as stream:
-        reader = make_reader(stream)
-        summary = reader.get_summary()
-        if summary is not None:
+    with open_messages(path) as (reader, summary):
+        if summary and summary.channels:
             return list(summary.channels.values())
         found = {}
         for _, channel, _ in reader.iter_messages(log_time_order=False):
@@ -109,27 +126,35 @@ def channels(path):
         return list(found.values())
 
 
+def select_topics(available, requested):
+    """A short name must not silently merge recordings of different publishers."""
+    selected = set()
+    for topic in requested:
+        matches = {channel.topic for channel in available if topic_matches(channel.topic, topic)}
+        if len(matches) > 1:
+            raise ValueError(f'ambiguous channels for {topic}: {sorted(matches)}. Select a full Aorta channel')
+        selected.update(matches)
+    return sorted(selected)
+
+
 def iter_records(path, topics: Iterable[str] | None = None, start_time_ns=None, end_time_ns=None):
-    """Select logical aliases or exact Aorta channels. Reject ambiguous group selection."""
+    """Select logical aliases or exact Aorta channels in a half-open log-time range."""
     selected = None
     if topics is not None:
-        requested = list(topics)
-        available = channels(path)
-        selected = []
-        for topic in requested:
-            matches = [channel.topic for channel in available if topic_matches(channel.topic, topic)]
-            groups = {name.strip('/').split('/')[1] for name in matches
-                      if name.strip('/').startswith('aorta/')}
-            if len(groups) > 1 and not topic.strip('/').startswith('aorta/'):
-                raise ValueError(f'ambiguous Aorta groups for {topic}; select a full recorded channel')
-            selected.extend(matches)
+        requested = [topics] if isinstance(topics, str) else list(topics)
+        selected = select_topics(channels(path), requested)
         if not selected:
             return
     decoder = Decoder()
-    with Path(path).open('rb') as stream:
-        reader = make_reader(stream)
-        for schema, channel, message in reader.iter_messages(
-                topics=selected, start_time=start_time_ns, end_time=end_time_ns):
+    with open_messages(path) as (reader, _):
+        # New and older python-mcap releases use different names for [start, end).
+        limits = {}
+        if start_time_ns is not None or end_time_ns is not None:
+            if 'starting_at' in signature(reader.iter_messages).parameters:
+                limits = dict(starting_at=start_time_ns, ending_before=end_time_ns)
+            else:
+                limits = dict(start_time=start_time_ns, end_time=end_time_ns)
+        for schema, channel, message in reader.iter_messages(topics=selected, **limits):
             try:
                 payload = decoder.decode(schema, channel, message.data)
             except (ValueError, IndexError, TypeError) as error:
@@ -176,6 +201,10 @@ def imu_fields(record: Record):
     timestamp = source_time_ns(data, record.publish_time_ns)
     frame_id = (data.get('header') or {}).get('frame_id', data.get('frame_id', ''))
     return timestamp, frame_id, vector3(data['angular_velocity']), vector3(data['linear_acceleration'])
+
+
+def log_level_name(level):
+    return {0: 'UNKNOWN', 10: 'DEBUG', 20: 'INFO', 30: 'WARN', 40: 'ERROR', 50: 'FATAL'}.get(level, str(level))
 
 
 def log_entries(record: Record):

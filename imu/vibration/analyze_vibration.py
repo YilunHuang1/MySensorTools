@@ -1,10 +1,11 @@
 import os
+from bisect import bisect_left, bisect_right
+import csv
 import numpy as np
 import argparse
 import json
 from sensor_tools.imu import iter_imu
 import matplotlib.pyplot as plt
-from matplotlib.gridspec import GridSpec
 
 # ================= 配置区域 =================
 
@@ -87,64 +88,29 @@ def extract_imu_data(bag_path, start_times, duration):
         print(f"  ⚠️  找不到路径 {bag_path}")
         return None
 
-    all_msgs = [(log_ns / 1e9, gyro, accel)
-                for log_ns, _, _, gyro, accel in iter_imu(bag_path, TOPIC_NAME)]
-    all_msgs.sort(key=lambda item: item[0])
+    # Keep only requested log-time windows, including overlapping windows.
+    starts = sorted(start_times)
+    buffers = {start: [] for start in starts}
+    for log_ns, _, _, gyro, accel in iter_imu(bag_path, TOPIC_NAME):
+        stamp = log_ns / 1e9
+        for start in starts[bisect_left(starts, stamp - duration):bisect_right(starts, stamp)]:
+            buffers[start].append((stamp - start, *gyro, *accel))
 
-    if not all_msgs:
-        print(f"  ⚠️  {bag_path} 中没有 IMU 数据")
-        return None
+    keys = ('time', 'gyro_x', 'gyro_y', 'gyro_z', 'accel_x', 'accel_y', 'accel_z')
+    segments = []
+    for start in start_times:
+        samples = np.asarray(sorted(buffers[start], key=lambda row: row[0]))
+        if len(samples) < 4:
+            raise ValueError(f'{bag_path}: window {start} needs at least four samples for a Hann FFT')
+        if not np.isfinite(samples).all() or np.any(np.diff(samples[:, 0]) <= 0):
+            raise ValueError(f'{bag_path}: non-finite samples or duplicate timestamps at {start}')
+        segments.append(dict(zip(keys, samples.T)))
+        print(f"  t={start:.3f}, 提取 {len(samples)} 条")
 
-    # 从缓存中按每个时间窗口截取
-    segments = []  # 每段的数据，用于分段绘图
-    merged = {'time': [], 'gyro_x': [], 'gyro_y': [], 'gyro_z': [],
-              'accel_x': [], 'accel_y': [], 'accel_z': []}
-
-    for seg_idx, start_time in enumerate(start_times):
-        seg = {'time': [], 'gyro_x': [], 'gyro_y': [], 'gyro_z': [],
-               'accel_x': [], 'accel_y': [], 'accel_z': []}
-        count = 0
-        for t_sec, gyro, accel in all_msgs:
-            if t_sec < start_time:
-                continue
-            if t_sec > start_time + duration:
-                break
-            # 段内相对时间
-            t_rel = t_sec - start_time
-            seg['time'].append(t_rel)
-            seg['gyro_x'].append(gyro[0])
-            seg['gyro_y'].append(gyro[1])
-            seg['gyro_z'].append(gyro[2])
-            seg['accel_x'].append(accel[0])
-            seg['accel_y'].append(accel[1])
-            seg['accel_z'].append(accel[2])
-            count += 1
-
-        if count == 0:
-            print(f"  ⚠️  段 {seg_idx+1} (t={start_time:.3f}) 无数据，跳过")
-            continue
-
-        print(f"  📍 段 {seg_idx+1}/{len(start_times)}: t={start_time:.3f}, 提取 {count} 条")
-        # 转 numpy
-        for k in seg:
-            seg[k] = np.array(seg[k])
-        segments.append(seg)
-
-        # 合并到总数据（time 加段偏移，使多段在时间轴上连续）
-        time_offset = seg_idx * (duration + 0.2)  # 段间留 0.2s 间隔便于视觉区分
-        for k in merged:
-            if k == 'time':
-                merged[k].extend((seg[k] + time_offset).tolist())
-            else:
-                merged[k].extend(seg[k].tolist())
-
-    if not merged['time']:
-        return None
-
-    result = {k: np.array(v) for k, v in merged.items()}
-    result['segments'] = segments  # 附带分段信息
-    result['n_segments'] = len(segments)
-    return result
+    merged = {key: np.concatenate([seg[key] for seg in segments]) for key in keys[1:]}
+    # Artificial gaps belong to the display axis only.
+    merged['time'] = np.concatenate([seg['time'] + i * (duration + 0.2) for i, seg in enumerate(segments)])
+    return dict(merged, segments=segments, n_segments=len(segments))
 
 
 def compute_stats(data):
@@ -175,20 +141,31 @@ def compute_stats(data):
     return stats
 
 
+def sample_rate(segments):
+    intervals = sum(len(seg['time']) - 1 for seg in segments)
+    duration = sum(seg['time'][-1] - seg['time'][0] for seg in segments)
+    return intervals / duration
+
+
 def compute_fft(data, sensor, axis):
-    """计算单轴 FFT"""
-    arr = data[f'{sensor}_{axis}']
-    dt = np.mean(np.diff(data['time'])) if len(data['time']) > 1 else 0.01
-    fs = 1.0 / dt  # 采样率
-    n = len(arr)
-    # 去均值
-    arr_centered = arr - np.mean(arr)
-    # 加窗 (Hanning)
-    window = np.hanning(n)
-    fft_vals = np.fft.rfft(arr_centered * window)
-    fft_mag = 2.0 / n * np.abs(fft_vals)
-    freqs = np.fft.rfftfreq(n, d=dt)
-    return freqs, fft_mag, fs
+    """Average single-sided Hann amplitude spectra over their shared frequency range."""
+    segments = data.get('segments') or [data]
+    spectra = []
+    for segment in segments:
+        times = np.asarray(segment['time'])
+        signal = np.asarray(segment[f'{sensor}_{axis}'])
+        n = len(signal)
+        if n < 4 or not np.all(np.diff(times) > 0):
+            raise ValueError('FFT requires at least four increasing sample times per segment')
+        dt = (times[-1] - times[0]) / (n - 1)
+        window = np.hanning(n)
+        amplitude = np.abs(np.fft.rfft((signal - signal.mean()) * window)) / window.sum()
+        # DC and (for even n) Nyquist have no negative-frequency partner.
+        amplitude[1:(n + 1) // 2] *= 2
+        spectra.append((np.fft.rfftfreq(n, d=dt), amplitude))
+    grid = np.linspace(0, min(freq[-1] for freq, _ in spectra), min(len(freq) for freq, _ in spectra))
+    mean = np.mean([np.interp(grid, freq, amplitude) for freq, amplitude in spectra], axis=0)
+    return grid, mean, sample_rate(segments)
 
 
 def print_stats_table(all_stats, baseline_key='1_No_Pad'):
@@ -196,6 +173,10 @@ def print_stats_table(all_stats, baseline_key='1_No_Pad'):
     print("\n" + "=" * 100)
     print("                       IMU 振动统计分析结果")
     print("=" * 100)
+
+    if baseline_key not in all_stats:
+        baseline_key = next(iter(all_stats))
+    print(f"  对比基准: {baseline_key}")
 
     for sensor, sensor_name in [('gyro', '陀螺仪 (Gyroscope)'), ('accel', '加速度计 (Accelerometer)')]:
         unit = GYRO_UNIT if sensor == 'gyro' else ACCEL_UNIT
@@ -213,7 +194,7 @@ def print_stats_table(all_stats, baseline_key='1_No_Pad'):
                 if baseline_key in all_stats and cond_name != baseline_key:
                     baseline_rms = all_stats[baseline_key][key]['rms']
                     reduction = (1.0 - s['rms'] / baseline_rms) * 100 if baseline_rms > 0 else 0
-                    reduction_str = f"{reduction:+.1f}%"
+                    reduction_str = f"{reduction:+.1f}%" if baseline_rms > 0 else 'N/A'
                 else:
                     reduction_str = "baseline"
 
@@ -226,7 +207,7 @@ def print_stats_table(all_stats, baseline_key='1_No_Pad'):
         print(f"  {'--- 三轴合成 ---'}")
         print(f"  {'条件':<20} {'合成 RMS':>10}", end="")
         if sensor == 'accel':
-            print(f"  {'振动 RMS (去重力)':>18}", end="")
+            print(f"  {'振动 RMS (去均值)':>18}", end="")
         print(f"  {'RMS减振率':>10}")
         for cond_name, stats in all_stats.items():
             mag_key = f'{sensor}_magnitude_rms'
@@ -234,7 +215,7 @@ def print_stats_table(all_stats, baseline_key='1_No_Pad'):
             if baseline_key in all_stats and cond_name != baseline_key:
                 baseline_mag = all_stats[baseline_key][mag_key]
                 reduction = (1.0 - mag_rms / baseline_mag) * 100 if baseline_mag > 0 else 0
-                reduction_str = f"{reduction:+.1f}%"
+                reduction_str = f"{reduction:+.1f}%" if baseline_mag > 0 else 'N/A'
             else:
                 reduction_str = "baseline"
             print(f"  {LABELS_DISPLAY.get(cond_name, cond_name):<20} {mag_rms:>10.4f}", end="")
@@ -266,8 +247,12 @@ def plot_time_domain(all_data, save_path):
             if data is None:
                 continue
             label = LABELS_DISPLAY.get(cond_name, cond_name)
-            ax.plot(data['time'], data[key], label=label,
-                    color=COLORS[cond_name], alpha=0.75, linewidth=1.0)
+            offset = 0
+            for segment in data['segments']:
+                stop = offset + len(segment['time'])
+                ax.plot(data['time'][offset:stop], segment[key], label=label if not offset else None,
+                        color=COLORS[cond_name], alpha=0.75, linewidth=1.0)
+                offset = stop
         ax.set_ylabel(ylabel, fontsize=9)
         ax.set_title(desc, fontsize=10, loc='left', pad=2, fontstyle='italic', color='gray')
         ax.grid(True, linestyle='--', alpha=0.4)
@@ -276,9 +261,10 @@ def plot_time_domain(all_data, save_path):
         if idx == 2:
             ax.axhline(y=0, color='black', linewidth=0.3)
 
-    axs[5].set_xlabel('Time (seconds) from screwdriver start', fontsize=11)
+    axs[5].set_xlabel('Window time (s), separated for display', fontsize=11)
     plt.tight_layout()
     plt.savefig(save_path, dpi=150, bbox_inches='tight')
+    plt.close(fig)
     print(f"  📊 时域波形图已保存: {save_path}")
 
 
@@ -313,6 +299,7 @@ def plot_fft(all_data, save_path):
 
     plt.tight_layout()
     plt.savefig(save_path, dpi=150, bbox_inches='tight')
+    plt.close(fig)
     print(f"  📊 频谱分析图已保存: {save_path}")
 
 
@@ -324,7 +311,7 @@ def plot_stats_bar(all_stats, save_path):
     cond_names = list(all_stats.keys())
     display_names = [LABELS_DISPLAY.get(c, c) for c in cond_names]
     x = np.arange(3)  # 3 axes
-    width = 0.25
+    width = 0.8 / len(cond_names)
 
     for row, (sensor, sensor_name, unit) in enumerate([
         ('gyro', 'Gyroscope', GYRO_UNIT),
@@ -343,32 +330,28 @@ def plot_stats_bar(all_stats, save_path):
 
             ax.set_ylabel(f'{metric_name} ({unit})', fontsize=9)
             ax.set_title(f'{sensor_name} — {metric_name}', fontsize=11)
-            ax.set_xticks(x + width)
+            ax.set_xticks(x + width * (len(cond_names) - 1) / 2)
             ax.set_xticklabels(['X', 'Y', 'Z'])
             ax.legend(fontsize=8)
             ax.grid(True, axis='y', linestyle='--', alpha=0.3)
 
     plt.tight_layout()
     plt.savefig(save_path, dpi=150, bbox_inches='tight')
+    plt.close(fig)
     print(f"  📊 统计柱状图已保存: {save_path}")
 
 
 def save_stats_csv(all_stats, save_path):
     """导出统计数据到 CSV"""
-    rows = []
-    header = "条件,传感器,轴,均值,标准差,RMS,峰峰值,最大绝对值,单位"
-    rows.append(header)
-    for cond_name, stats in all_stats.items():
-        display = LABELS_DISPLAY.get(cond_name, cond_name)
-        for sensor in ['gyro', 'accel']:
-            for axis in ['x', 'y', 'z']:
-                key = f'{sensor}_{axis}'
-                s = stats[key]
-                sensor_cn = '陀螺仪' if sensor == 'gyro' else '加速度计'
-                rows.append(f"{display},{sensor_cn},{axis.upper()},{s['mean']:.6f},{s['std']:.6f},"
-                            f"{s['rms']:.6f},{s['peak_to_peak']:.6f},{s['max_abs']:.6f},{s['unit']}")
-    with open(save_path, 'w', encoding='utf-8-sig') as f:
-        f.write('\n'.join(rows))
+    with open(save_path, 'w', newline='', encoding='utf-8-sig') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['条件', '传感器', '轴', '均值', '标准差', 'RMS', '峰峰值', '最大绝对值', '单位'])
+        for name, stats in all_stats.items():
+            for sensor, title in [('gyro', '陀螺仪'), ('accel', '加速度计')]:
+                for axis in 'xyz':
+                    values = stats[f'{sensor}_{axis}']
+                    numbers = [f'{values[key]:.6f}' for key in ('mean', 'std', 'rms', 'peak_to_peak', 'max_abs')]
+                    writer.writerow([LABELS_DISPLAY.get(name, name), title, axis.upper(), *numbers, values['unit']])
     print(f"  📄 统计数据 CSV 已保存: {save_path}")
 
 
@@ -384,7 +367,7 @@ def main():
     parser.add_argument('--gyro-unit', choices=['dps', 'rad/s'], required=True, help='Producer unit; no conversion is applied')
     parser.add_argument('--accel-unit', choices=['g', 'm/s^2'], required=True, help='Producer unit; no conversion is applied')
     args = parser.parse_args()
-    if args.duration <= 0:
+    if not np.isfinite(args.duration) or args.duration <= 0:
         parser.error('--duration must be positive')
     if args.config:
         with open(args.config) as stream:
@@ -393,10 +376,14 @@ def main():
             parser.error('config must contain at least one named condition')
         base = os.path.dirname(os.path.abspath(args.config))
         for name, cfg in CONFIGS.items():
-            if not isinstance(cfg, dict) or 'path' not in cfg or not cfg.get('starts'):
+            if (not isinstance(cfg, dict) or not isinstance(cfg.get('path'), str)
+                    or not isinstance(cfg.get('starts'), list) or not cfg['starts']):
                 parser.error(f'{name}: expected path and nonempty starts')
             cfg['path'] = os.path.join(base, cfg['path'])
-            cfg['starts'] = [float(value) for value in cfg['starts']]
+            if not all(type(v) in (int, float) and np.isfinite(v) for v in cfg['starts']):
+                parser.error(f'{name}: starts must contain finite Unix seconds')
+            if len(set(cfg['starts'])) != len(cfg['starts']):
+                parser.error(f'{name}: duplicate start times')
     DURATION, TOPIC_NAME, OUTPUT_DIR = args.duration, args.topic, args.output_dir
     GYRO_UNIT, ACCEL_UNIT = args.gyro_unit, args.accel_unit
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -419,12 +406,12 @@ def main():
             all_data[condition_name] = data
             n_total = len(data['time'])
             n_seg = data['n_segments']
-            dt = np.mean(np.diff(data['time'][data['time'] < DURATION + 0.1])) if n_total > 1 else 0.01
-            print(f"  ✅ 共 {n_seg} 段, {n_total} 条数据 (采样率≈{1.0/dt:.0f}Hz)")
+            rate = sample_rate(data['segments'])
+            print(f"  ✅ 共 {n_seg} 段, {n_total} 条数据 (采样率≈{rate:.1f}Hz)")
             all_stats[condition_name] = compute_stats(data)
 
-    if not all_stats:
-        print("❌ 没有有效数据，退出")
+    if len(all_stats) != len(CONFIGS):
+        print("❌ 部分条件无有效数据，无法完成对比")
         return 1
 
     # 2. 打印统计表

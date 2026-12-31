@@ -1,4 +1,3 @@
-import importlib.util
 from pathlib import Path
 import sys
 
@@ -131,3 +130,11 @@ def test_record_exact_topic_uses_group_and_suffix(monkeypatch, tmp_path):
     assert observed[observed.index('--duration') + 1] == '1'
     with pytest.raises(ValueError, match='mix Aorta groups'):
         aorta.capture(tmp_path/'mixed.mcap', ['aorta/a/pub/imu_raw', 'aorta/b/pub/imu_raw'])
+
+
+@pytest.mark.parametrize('invalid', ['', {}, ['bad']])
+def test_malformed_success_payload_cannot_pass(monkeypatch, invalid):
+    response = dict(status='SUCCESS', error_code=0, fault_info_array=invalid, versions=invalid)
+    monkeypatch.setattr(aorta, 'call', lambda *args: response)
+    assert online.check_error_status_online().status == CheckStatus.WARN
+    assert online.check_anchor_version_online()[0].status == CheckStatus.WARN

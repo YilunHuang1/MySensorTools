@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from sensor_tools import aorta
+from sensor_tools.angles import circular_stats
 from sensor_tools.uwb import iter_uwb_rows
 from protocol import MIN_ANCHOR_VERSION, MIN_TAG_VERSION
 from report import CheckResult, CheckStatus
@@ -19,8 +20,11 @@ def _version(name, device, minimum):
         response = aorta.call('firmware_version/uwb', {'target_device_type': 3})
         if response.get('status') != 'SUCCESS':
             raise ValueError(f"service did not succeed: {response.get('message', response)}")
-        versions = [v.get('sw_version') for v in response.get('versions', []) if v.get('name') == device]
-        if len(versions) != 1 or not re.fullmatch(r'\d+\.\d+\.\d+', versions[0] or ''):
+        entries = response.get('versions')
+        if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+            raise ValueError('malformed firmware versions')
+        versions = [v.get('sw_version') for v in entries if v.get('name') == device]
+        if len(versions) != 1 or not isinstance(versions[0], str) or not re.fullmatch(r'\d+\.\d+\.\d+', versions[0]):
             raise ValueError(f'{device}: version missing or malformed: {versions}')
         version = versions[0]
         status = CheckStatus.PASS if tuple(map(int, version.split('.'))) >= minimum else CheckStatus.FAIL
@@ -39,7 +43,10 @@ def check_tag_version_online():
 
 def check_uwb_status_online():
     try:
-        data = aorta.echo('uwb/state')[0]
+        snapshots = aorta.echo('uwb/state')
+        if not snapshots or not isinstance(snapshots[0], dict):
+            raise ValueError('missing or malformed UWB state')
+        data = snapshots[0]
         state, battery = data.get('state'), data.get('battery_percentage')
         valid = isinstance(battery, (float, int)) and not isinstance(battery, bool) and 0 <= battery <= 100
         connected = not isinstance(state, bool) and state in ('CONNECTED', 'RANGING', 1, 2)
@@ -104,9 +111,9 @@ def check_data_quality_online(duration=5, *, rows=None):
             return CheckResult('数据完整性', CheckStatus.FAIL, f'{len(rows)} 帧中 {len(invalid)} 帧字段无效',
                                {'invalid_indices': invalid, 'frame_count': len(rows)})
         distances = [r['distance_filtered'] for r in rows]
-        angles = [math.radians(r['angle_filtered']) for r in rows]
-        sine, cosine = sum(map(math.sin, angles)), sum(map(math.cos, angles))
-        mean_angle = math.degrees(math.atan2(sine, cosine)) if math.hypot(sine, cosine) > 1e-9 else None
+        mean_angle, _ = circular_stats([r['angle_filtered'] for r in rows])
+        if math.isnan(mean_angle):
+            mean_angle = None
         data = {'frame_count': len(rows), 'avg_distance': statistics.mean(distances),
                 'circular_mean_angle': mean_angle, 'avg_confidence': statistics.mean(r['pos_confidence'] for r in rows),
                 'distance_std': statistics.stdev(distances) if len(rows) > 1 else None}
@@ -122,7 +129,7 @@ def check_error_status_online(*, capture_started_ns=None, ranging_passed=False):
         if response.get('status') != 'SUCCESS' or response.get('error_code') != 0:
             raise ValueError(f'FaultMgr 查询未成功: {response}')
         # Empty FlatBuffers vectors can be omitted by the CLI; accept only after success.
-        faults = response.get('fault_info_array') or []
+        faults = response.get('fault_info_array', [])
         if not isinstance(faults, list) or any(not isinstance(f, dict) for f in faults):
             raise ValueError('malformed fault_info_array')
         blocking, non_blocking = [], []

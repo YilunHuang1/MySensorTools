@@ -18,6 +18,11 @@ def iter_imu(path, topic='imu_raw'):
     from rosbags.typesys import Stores, get_typestore
     with AnyReader([path], default_typestore=get_typestore(Stores.ROS2_HUMBLE)) as reader:
         connections = [c for c in reader.connections if topic_matches(c.topic, topic)]
+        # An empty AnyReader filter would otherwise select every connection.
+        if not connections:
+            return
+        if len({c.topic for c in connections}) > 1:
+            raise ValueError(f'ambiguous IMU topic: {topic}')
         for connection, timestamp, raw in reader.messages(connections=connections):
             data = plain(reader.deserialize(raw, connection.msgtype))
             record = Record(connection.topic, connection.msgtype, 'cdr', timestamp,

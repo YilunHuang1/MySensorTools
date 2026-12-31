@@ -1,40 +1,22 @@
 #!/usr/bin/env python3
 """
-分析所有6组测试的角度变化
+对比一个或多个串口 CSV 的角度和角速度
 """
 import argparse
 import pandas as pd
 import matplotlib.pyplot as plt
-import numpy as np
 from pathlib import Path
 import matplotlib
 matplotlib.rcParams['font.sans-serif'] = ['Arial Unicode MS', 'SimHei']
 matplotlib.rcParams['axes.unicode_minus'] = False
 
-# 日志文件配置
-LOG_DIR = Path(__file__).parent / "log_iphone_uwb"
-OUTPUT_DIR = LOG_DIR / "analysis_results"
+from sensor_tools.angles import circular_span
+from serial_analysis import angle_delta, angle_stats, angular_speed, load_datasets, plot_grid
 
-LOGS = [
-    {"file": "uwb_log_20260211_153924.csv", "label": "1-无遮挡", "color": "#2ecc71"},
-    {"file": "uwb_log_20260211_154248.csv", "label": "2-屁股兜(面对)", "color": "#3498db"},
-    {"file": "uwb_log_20260211_154429.csv", "label": "3-锁屏", "color": "#9b59b6"},
-    {"file": "uwb_log_20260211_154755.csv", "label": "4-屁股兜(背对)", "color": "#e74c3c"},
-    {"file": "uwb_log_20260211_155057.csv", "label": "5-侧兜", "color": "#f39c12"},
-    {"file": "uwb_log_20260211_155150.csv", "label": "6-不同姿态", "color": "#1abc9c"},
-]
-
-def load_data(log_file):
-    df = pd.read_csv(LOG_DIR / log_file)
-    if df.empty:
-        raise ValueError('empty CSV')
-    df['time_rel'] = df['elapsed_s'] - df['elapsed_s'].iloc[0]
-    return df
 
 def plot_all_angles_comparison(datasets, output_path):
     """对比所有测试的角度变化"""
-    fig, axes = plt.subplots(max(1, (len(datasets) + 1) // 2), 2, figsize=(16, 4 * max(1, (len(datasets) + 1) // 2)))
-    axes = axes.flatten()
+    axes = plot_grid(len(datasets), 2)
     
     for idx, data in enumerate(datasets):
         df = data['df']
@@ -50,10 +32,10 @@ def plot_all_angles_comparison(datasets, output_path):
         ax.set_title(data['label'], fontsize=12, fontweight='bold')
         ax.grid(True, alpha=0.3)
         
-        # 添加统计信息
+        mean, std = angle_stats(df["angle_deg"])
         stats_text = f"范围: {df['angle_deg'].min():.1f}° ~ {df['angle_deg'].max():.1f}°\n"
-        stats_text += f"均值: {df['angle_deg'].mean():.1f}°\n"
-        stats_text += f"标准差: {df['angle_deg'].std():.1f}°"
+        stats_text += f"圆均值: {mean:.1f}°\n"
+        stats_text += f"圆标准差: {std:.1f}°"
         ax.text(0.02, 0.98, stats_text, transform=ax.transAxes,
                fontsize=8, verticalalignment='top',
                bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
@@ -112,18 +94,14 @@ def plot_angle_distributions(datasets, output_path):
 
 def plot_angular_velocity_comparison(datasets, output_path):
     """角速度对比"""
-    fig, axes = plt.subplots(max(1, (len(datasets) + 1) // 2), 2, figsize=(16, 4 * max(1, (len(datasets) + 1) // 2)))
-    axes = axes.flatten()
+    axes = plot_grid(len(datasets), 2)
     
     for idx, data in enumerate(datasets):
         df = data['df']
         ax = axes[idx]
         
-        # 计算角速度
-        angle_diff = (df['angle_deg'].diff() + 180) % 360 - 180
-        time_diff = df['time_rel'].diff()
-        angular_velocity = angle_diff / time_diff.where(time_diff > 0)
-        
+        angular_velocity = angular_speed(df)
+
         ax.plot(df['time_rel'][1:], angular_velocity[1:], 
                color=data['color'], alpha=0.6, linewidth=1)
         ax.axhline(y=0, color='black', linestyle='-', alpha=0.3)
@@ -147,7 +125,7 @@ def plot_angular_velocity_comparison(datasets, output_path):
     print(f"✅ 保存: {output_path}")
     plt.close()
 
-def analyze_all_angles(datasets):
+def analyze_all_angles(datasets, output_dir):
     """生成所有测试的角度统计表"""
     print("\n" + "="*100)
     print("  所有测试角度统计对比")
@@ -156,9 +134,9 @@ def analyze_all_angles(datasets):
     stats = []
     for data in datasets:
         df = data['df']
-        angle_diff = ((df['angle_deg'].diff() + 180) % 360 - 180).abs()
+        angle_diff = angle_delta(df).abs()
         
-        # 稳定性分类
+        mean, std = angle_stats(df["angle_deg"])
         stable = (angle_diff < 1.0).sum()
         moderate = ((angle_diff >= 1.0) & (angle_diff < 5.0)).sum()
         changing = (angle_diff >= 5.0).sum()
@@ -167,20 +145,20 @@ def analyze_all_angles(datasets):
         stats.append({
             '测试场景': data['label'],
             '帧数': len(df),
-            '角度范围': f"{df['angle_deg'].min():.1f}° ~ {df['angle_deg'].max():.1f}°",
-            '跨度': f"{df['angle_deg'].max() - df['angle_deg'].min():.1f}°",
-            '均值': f"{df['angle_deg'].mean():.1f}°",
-            '标准差': f"{df['angle_deg'].std():.1f}°",
+            '原始角度范围': f"{df['angle_deg'].min():.1f}° ~ {df['angle_deg'].max():.1f}°",
+            '最小覆盖弧': f"{circular_span(df['angle_deg']):.1f}°",
+            '圆均值': f"{mean:.1f}°",
+            '圆标准差': f"{std:.1f}°",
             '稳定(<1°/帧)': f"{stable/total*100:.1f}%",
             '缓变(1-5°/帧)': f"{moderate/total*100:.1f}%",
-            '快变(>5°/帧)': f"{changing/total*100:.1f}%",
+            '快变(≥5°/帧)': f"{changing/total*100:.1f}%",
             '最大变化': f"{angle_diff.max():.2f}°/帧",
         })
     
     stats_df = pd.DataFrame(stats)
     
     # 保存CSV
-    output_csv = OUTPUT_DIR / "angle_stats_all.csv"
+    output_csv = output_dir / "angle_stats_all.csv"
     stats_df.to_csv(output_csv, index=False, encoding='utf-8-sig')
     print(f"\n✅ 保存统计表: {output_csv}")
     
@@ -189,53 +167,28 @@ def analyze_all_angles(datasets):
     print("\n" + "="*100 + "\n")
 
 def main():
-    global LOG_DIR, LOGS, OUTPUT_DIR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('files', nargs='+', type=Path)
     parser.add_argument('--output-dir', type=Path, default=Path('output/uwb_logs'))
     args = parser.parse_args()
-    LOG_DIR = Path('.')
-    OUTPUT_DIR = args.output_dir
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    LOGS = [dict(file=path.resolve(), label=path.stem, color=f'C{index % 10}') for index, path in enumerate(args.files)]
-    failed = 0
-    print("="*100)
-    print("  所有测试角度分析")
-    print("="*100)
-    
-    # 加载所有数据
-    datasets = []
-    for log in LOGS:
-        try:
-            df = load_data(log['file'])
-            datasets.append({
-                'df': df,
-                'label': log['label'],
-                'color': log['color']
-            })
-            print(f"✅ 加载: {log['file']} ({len(df)} 帧)")
-        except Exception as e:
-            failed += 1
-            print(f"❌ 加载失败 {log['file']}: {e}")
-    
-    if not datasets:
-        raise ValueError("没有成功加载任何数据")
-    print(f"\n共加载 {len(datasets)} 个数据集\n")
-    
+    datasets = load_datasets(args.files)
+    output_dir = args.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     # 生成图表
     print("📊 生成角度分析图表...")
-    plot_all_angles_comparison(datasets, OUTPUT_DIR / "7_all_angles_comparison.png")
-    plot_angle_distributions(datasets, OUTPUT_DIR / "8_angle_distributions.png")
-    plot_angular_velocity_comparison(datasets, OUTPUT_DIR / "9_angular_velocity.png")
+    plot_all_angles_comparison(datasets, output_dir / "7_all_angles_comparison.png")
+    plot_angle_distributions(datasets, output_dir / "8_angle_distributions.png")
+    plot_angular_velocity_comparison(datasets, output_dir / "9_angular_velocity.png")
     
     # 统计分析
     print("\n📋 生成统计分析...")
-    analyze_all_angles(datasets)
+    analyze_all_angles(datasets, output_dir)
     
-    print(f"✅ 所有角度分析完成！结果保存在: {OUTPUT_DIR}")
+    print(f"✅ 所有角度分析完成！结果保存在: {output_dir}")
     print("="*100)
 
-    return 1 if failed else 0
+    return int(len(datasets) != len(args.files))
 
 if __name__ == "__main__":
     raise SystemExit(main())

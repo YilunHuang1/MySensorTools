@@ -3,15 +3,16 @@
 UWB 固件冒烟测试工具
 
 两种模式:
-  standalone - 停止 uwb 服务，直接操作串口验证 Anchor (D6) 固件
+  standalone - 需先人工隔离服务，直接操作串口并重启 Anchor (D6)
   online     - 通过 Aorta 接口在线检查 Anchor + Tag + 测距
 
 用法:
-  python3 uwb_smoke_test.py --mode standalone --serial-port /dev/ttyS7
+  python3 uwb_smoke_test.py --mode standalone --allow-device-control --serial-port /dev/ttyS7
   python3 uwb_smoke_test.py --mode online
 """
 
 import argparse
+import math
 import sys
 import time
 from pathlib import Path
@@ -171,8 +172,7 @@ def main():
         epilog="""
 示例:
   # Standalone — 仅验证 Anchor (D6) 固件 (需先 systemctl stop uwb)
-  python3 uwb_smoke_test.py --mode standalone
-  python3 uwb_smoke_test.py --mode standalone --serial-port /dev/ttyS7
+  python3 uwb_smoke_test.py --mode standalone --allow-device-control --serial-port /dev/ttyS7
 
   # Online — 验证 Anchor + Tag + 测距 (不停服务)
   python3 uwb_smoke_test.py --mode online
@@ -192,7 +192,7 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true")
 
     args = parser.parse_args()
-    if args.ranging_duration <= 0 or (args.min_frame_rate is not None and args.min_frame_rate <= 0):
+    if not all(math.isfinite(v) and v > 0 for v in (args.ranging_duration, args.min_frame_rate)):
         parser.error("duration and minimum frame rate must be positive")
     if args.mode == "standalone" and not args.allow_device_control:
         parser.error("standalone writes serial commands and reboots the Anchor; requires --allow-device-control")

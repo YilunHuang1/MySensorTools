@@ -2,20 +2,11 @@
 """Summarize angular calibration tables; offsets alone do not measure accuracy."""
 import argparse
 from pathlib import Path
-import numpy as np
-
-
-def load_calibration(path):
-    angles = np.loadtxt(path, delimiter=',')
-    if angles.shape != (16, 2) or not np.isfinite(angles).all():
-        raise ValueError('WLR-722Z calibration requires 16 finite vertical/horizontal pairs')
-    return angles[:, 0], angles[:, 1]
+from sensor_tools.lidar import calibration_degrees as load_calibration
 
 
 def analyze_calibration(name, path):
     vertical, horizontal = load_calibration(path)
-    if len(vertical) != 16 or not np.isfinite(vertical).all() or not np.isfinite(horizontal).all():
-        raise ValueError('WLR-722Z calibration requires 16 finite channel angles')
     print(f'{name}: {path}')
     print('channel,vertical_deg,horizontal_offset_deg')
     for index,(v,h) in enumerate(zip(vertical,horizontal)):

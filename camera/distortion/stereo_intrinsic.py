@@ -1,7 +1,6 @@
 import numpy as np
 import os
 import glob
-import yaml
 import cv2
 import csv
 import argparse

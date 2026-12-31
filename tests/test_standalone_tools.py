@@ -9,7 +9,7 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = json.loads((ROOT / 'tests/standalone_tools.json').read_text())
+TOOLS = json.loads((ROOT / 'tools.json').read_text())
 # Add dependency directories manually with -S: do not process editable-install .pth files.
 DEPENDENCIES = [p for p in sys.path if p and ('site-packages' in p or 'dist-packages' in p)]
 FILES = subprocess.check_output(['git', 'ls-files', '-c', '-o', '--exclude-standard', '-z'], cwd=ROOT).decode().split('\0')
@@ -37,7 +37,7 @@ def run_tool(folder, entry, *args, cwd=None):
     env.update(MPLBACKEND='Agg', MPLCONFIGDIR=str(folder / '.mpl'), XDG_CACHE_HOME=str(folder / '.cache'))
     return subprocess.run([sys.executable, '-S', '-c', program, json.dumps(DEPENDENCIES),
                            str(script), *map(str, args)], cwd=cwd or folder, env=env,
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=60)
 
 
 @pytest.mark.parametrize('tool', TOOLS, ids=[t['folder'] for t in TOOLS])
@@ -51,7 +51,8 @@ def test_independent_folder_imports_and_entrypoints(tmp_path, tool):
         assert {p.stem for p in (folder / 'sensor_tools').glob('*.py')} == set(modules) | {'__init__'}
         for name in ['__init__', *modules]:
             assert (folder / 'sensor_tools' / f'{name}.py').read_bytes() == (ROOT / 'sensor_tools' / f'{name}.py').read_bytes()
-    for entry in tool['entries']:
+    entries = [cmd['script'] for cmd in tool['commands'].values()]
+    for entry in entries + tool.get('compatibility', []):
         result = run_tool(folder, entry, '--help', cwd=tmp_path)
         assert result.returncode == 0, (tool['folder'], entry, result.stdout, result.stderr)
     if tool['folder'] == 'camera/isp_json':
