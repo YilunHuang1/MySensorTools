@@ -2,6 +2,10 @@
 
 用于机器人传感器录包分析、标定检查、台架测试和设备诊断。支持从整个仓库查找工具，也可以只把需要的文件夹复制到设备。
 
+**[43 个工具中文使用手册](docs/TOOLS_GUIDE.md)**　按任务查找工具，查看运行位置、输入输出和可复制的命令。
+
+[通用工具](docs/TOOLS_GUIDE.md#通用工具) · [相机与 ISP](docs/TOOLS_GUIDE.md#相机与-isp) · [IMU](docs/TOOLS_GUIDE.md#imu) · [红外](docs/TOOLS_GUIDE.md#红外) · [激光雷达](docs/TOOLS_GUIDE.md#激光雷达) · [UWB](docs/TOOLS_GUIDE.md#uwb)
+
 ## 从仓库查找和运行
 
 使用 Python 3.10 或更新版本。在仓库根目录执行以下命令即可查看清单和检查副本，这两项只用标准库。
@@ -25,7 +29,7 @@ python3 tools.py run imu analyze capture.mcap --topics /imu_raw,/lidar_imu
 python3 tools.py run logs capture.mcap -o output/logs
 ```
 
-`tools.py` 使用当前 Python 解释器，保留工作目录、脚本参数和退出码。可以从数据目录通过绝对路径调用它。需要在线环境或系统组件的工具见[使用指南](docs/TOOLS_GUIDE.md)。
+`tools.py` 使用当前 Python 解释器，保留工作目录、脚本参数和退出码。可以从数据目录通过绝对路径调用它。在机器人或台架上使用前，请先核对[运行位置和环境准备](docs/TOOLS_GUIDE.md#先选运行位置)。
 
 ## 按任务选工具
 
