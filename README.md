@@ -2,7 +2,9 @@
 
 用于机器人传感器录包分析、标定检查、台架测试和设备诊断。支持从整个仓库查找工具，也可以只把需要的文件夹复制到设备。
 
-**[43 个工具中文使用手册](docs/TOOLS_GUIDE.md)**　按任务查找工具，查看运行位置、输入输出和可复制的命令。
+**[离线网页版手册](docs/TOOLS_GUIDE.html)**　双击本地的 `docs/TOOLS_GUIDE.html` 即可打开，支持按传感器和运行位置组合筛选。按 `/` 搜索，点击「复制命令」可复制一条完整示例。在 GitHub 上可用文件页的下载按钮单独保存 HTML，无需安装依赖或启动服务。
+
+**[43 个工具中文使用手册（Markdown）](docs/TOOLS_GUIDE.md)**　按任务查找工具，查看运行位置、输入输出和脚本路径。
 
 [通用工具](docs/TOOLS_GUIDE.md#通用工具) · [相机与 ISP](docs/TOOLS_GUIDE.md#相机与-isp) · [IMU](docs/TOOLS_GUIDE.md#imu) · [红外](docs/TOOLS_GUIDE.md#红外) · [激光雷达](docs/TOOLS_GUIDE.md#激光雷达) · [UWB](docs/TOOLS_GUIDE.md#uwb)
 
@@ -59,6 +61,8 @@ python3 uwb_smoke_test.py --help
 设备端无需仓库根目录或额外打包。旧 ROS 台架保留在 `uwb/bench_control`。`driver_reference`、历史标定表和 SDK 说明仅供对照。红外台架使用 Python 源码，已有的历史可执行文件未随源码重新构建。
 
 ## 维护和验证
+
+修改中文手册或工具清单后，运行 `python3 docs/build_guide.py` 更新 [HTML 手册](docs/TOOLS_GUIDE.html) 的正文。脚本只用 Python 标准库，保留页面中的样式和交互代码。`python3 docs/build_guide.py --check` 只检查是否同步，仓库测试也会执行这项检查。
 
 [tools.json](tools.json) 记录入口、依赖模块、兼容脚本和副本来源。共享模块统一修改根目录的 [sensor_tools](sensor_tools)，其余文件按清单中 `copies` 指向的源文件修改。先检查差异，确认后写回。写回仅更新清单内的副本，保留其他文件。
 

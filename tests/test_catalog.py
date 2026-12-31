@@ -1,6 +1,8 @@
 """Check the source-tree launcher and standalone copy contract without installing the package."""
+from html import unescape
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -29,6 +31,32 @@ def test_catalog_covers_standalone_folders_and_mirrors(tmp_path):
     assert 'uwb-truth' in invoke(tmp_path, 'list', '真值').stdout
     assert 'lidar-check' in invoke(tmp_path, 'list', '雷达').stdout
     assert invoke(tmp_path, 'run', 'missing').returncode == 2
+
+
+def test_offline_guide_matches_catalog_and_manual(tmp_path):
+    result = subprocess.run([sys.executable, '-S', str(ROOT / 'docs/build_guide.py'), '--check'],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    page = (ROOT / 'docs/TOOLS_GUIDE.html').read_text(encoding='utf-8')
+    commands, _ = load_catalog(ROOT)
+    assert set(re.findall(r'<article id="([^"]+)"', page)) == set(commands)
+
+    # A copy button must never combine two commands or truncate a continuation.
+    manual = (ROOT / 'docs/TOOLS_GUIDE.md').read_text(encoding='utf-8')
+    expected = []
+    for language, block in re.findall(r'```(\w+)\n(.*?)\n```', manual, re.S):
+        if language != 'bash':
+            expected.append(block)
+            continue
+        line = ''
+        for part in block.splitlines(keepends=True):
+            line += part
+            if not part.endswith('\\\n'):
+                expected.append(line.rstrip('\n'))
+                line = ''
+        assert not line
+    examples = re.findall(r'<pre [^>]*><code>(.*?)</code></pre>', page, re.S)
+    assert [unescape(code) for code in examples] == expected
 
 
 def test_launcher_preserves_arguments_working_directory_and_status(tmp_path):

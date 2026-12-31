@@ -1,0 +1,1389 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>传感器工具手册 · MySensorTools</title>
+<style>
+:root {
+  --ink:#182339; --body:#394960; --muted:#64738b; --line:#e1e6ef; --blue:#3159d9;
+  --pale:#eff4ff; --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:#f5f7fb;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p,pre,dl,dd {margin:0}
+body {height:100vh; height:100dvh; display:flex; flex-direction:column}
+button,select,input {font:inherit; color:inherit}
+select,button {cursor:pointer}
+button {border:none; background:transparent; padding:0; display:inline-flex; align-items:center; justify-content:center; gap:7px}
+:focus-visible {outline:3px solid #7faaff; outline-offset:1px}
+[hidden] {display:none!important}
+svg {width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none}
+code,kbd {font:.92em/1.55 var(--mono)}
+a {color:var(--blue)}
+.wrap {width:min(94%,1480px); margin-inline:auto}
+.top {background:white; border-bottom:1px solid var(--line)}
+.bar,.brand,.extras,.status,.search,.list-head,.meta,h2,dt,footer,.snippet-head,dialog header {display:flex; align-items:center}
+.bar {min-height:74px; justify-content:space-between; gap:26px}
+.brand {font-size:21px; font-weight:720; letter-spacing:-.65px; gap:10px; white-space:nowrap}
+.logo {height:36px; width:36px; border-radius:11px; background:linear-gradient(145deg,#5587ff,#2049d6); color:white; box-shadow:0 3px 6px #244bd51c}
+.brand span {border-left:1px solid #d9dfeb; padding-left:16px; margin-left:6px; font-size:15px; line-height:20px; color:#506078; font-weight:500; letter-spacing:.02em}
+.search {background:#f5f7fb; border:1px solid #e0e6ee; border-radius:10px; padding:0 12px; gap:10px; height:42px; color:var(--muted); width:clamp(280px,38vw,600px)}
+.search:focus-within {border-color:#769afa; box-shadow:0 0 0 3px #3461ec17; background:white}
+input {border:0; background:none; padding:0; width:100%; min-width:0; height:100%; font-size:14px; color:var(--ink)}
+input:focus {outline:none}
+input::placeholder {color:#78859b}
+input::-webkit-search-cancel-button {display:none}
+kbd {border:1px solid #d8dfea; border-radius:5px; background:white; width:24px; flex:none; text-align:center}
+#clear {width:24px; flex:none}
+.extras {gap:21px; white-space:nowrap}
+.status {gap:8px; color:#52657a; font-size:13px}
+.status::before {content:""; width:7px; height:7px; border-radius:50%; background:#13ae76; box-shadow:0 0 0 3px #e5f8f1}
+#help {font-size:14px; font-weight:500; color:#34465e; border:1px solid #dce2eb; border-radius:9px; padding:6px 13px}
+#help:hover,.selector:hover {border-color:#a4b5dd; color:var(--blue)}
+main {display:flex; flex-direction:column; flex:1; min-height:0; padding:24px 0; gap:20px}
+#sensors {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:12px}
+#sensors button,.panel {background:white; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 4px #21355505}
+#sensors button {justify-content:flex-start; text-align:left; gap:13px; padding:16px; font-weight:600; line-height:1.5; white-space:nowrap}
+#sensors small {display:block; font-size:12.5px; font-weight:400; color:var(--muted); margin-top:3px}
+#sensors svg {width:43px; height:43px; padding:9px; color:var(--tone); background:var(--tint); border-radius:12px}
+#sensors button:hover {border-color:#9cb3eb}
+#sensors [aria-pressed=true] {border-color:#4975ed; box-shadow:inset 0 0 0 .5px #4975ed; color:#214fcf; background:#edf3ff}
+#sensors [aria-pressed=true] small {color:#395dc0}
+#sensors [aria-pressed=true] svg {color:white; background:var(--blue)}
+.workspace {display:grid; grid-template-columns:clamp(345px,29vw,425px) minmax(0,1fr); gap:20px; flex:1; min-height:0}
+.panel {min-width:0; min-height:0; overflow:hidden}
+.directory {display:flex; flex-direction:column}
+.list-head {padding:16px 18px; border-bottom:1px solid var(--line); gap:9px}
+h2 {font-size:17px; line-height:1.5; font-weight:650; gap:9px}
+#count {background:#eef2f7; color:#52637b; font-size:13px; padding:0 8px; font-weight:600; border-radius:7px; font-variant-numeric:tabular-nums}
+.selector {border:1px solid #dce2eb; border-radius:8px; margin-left:auto; display:flex; align-items:center; position:relative; font-size:13.5px; color:#3d4e66}
+.selector svg {width:16px; height:16px; position:absolute; pointer-events:none}
+.selector svg:first-child {left:10px}
+.selector svg:last-child {right:8px}
+.selector.active {background:var(--pale); color:var(--blue); border-color:#adbeef}
+select {appearance:none; -webkit-appearance:none; background:none; border:none; padding:6px 30px 6px 33px; border-radius:8px}
+#list,.detail,.help-body {overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#d8dfe9 transparent}
+#list {padding:7px 9px 10px}
+.row {position:relative; width:100%; display:flex; justify-content:space-between; text-align:left; gap:5px; padding:14px 12px; border-radius:9px; line-height:1.45; font-weight:520}
+.row+.row:before {content:""; position:absolute; top:0; left:12px; right:12px; border-top:1px solid #edf0f5}
+.row:hover {background:#f6f8fc}
+.row[aria-current] {background:#edf3ff; color:#244fcf; font-weight:620}
+.row[aria-current]:after {content:""; position:absolute; height:32px; left:0; border-left:3px solid #3a65e7; border-radius:4px}
+.row[aria-current]:before,.row[aria-current]+.row:before {display:none}
+.row code {display:block; color:var(--muted); font-size:12.5px; margin-top:3px; font-weight:400}
+.row[aria-current] code {color:#4870d2}
+.row small,.location {display:inline-flex; align-items:center; gap:5px; color:#526682; background:#f1f4f8; font-size:12px; line-height:1.55; font-weight:500; border-radius:6px; padding:3px 8px}
+.row small {white-space:nowrap; font-size:11.5px; padding:2px 6px}
+.row[aria-current] small {background:#dfe9ff; color:#2a55c6}
+.location svg,.row svg {width:15px; height:15px}
+.row small[data-place=robot], [data-place=robot] {background:#e3f7ef; color:#047353}
+.row small[data-place=bench], [data-place=bench] {background:#fff2df; color:#965014}
+.row small[data-place=remote], [data-place=remote] {background:#f0eaff; color:#6f45b4}
+.row small[data-place=mixed], [data-place=mixed] {background:#e4f3fc; color:#21688f}
+.detail {--pad:clamp(24px,2.45vw,38px); overflow-wrap:anywhere}
+.intro {padding:27px var(--pad) 24px; padding-right:25%; position:relative; isolation:isolate; background:linear-gradient(108deg,#fff 34%,#f3f7ff); border-bottom:1px solid #e6ebf3}
+.intro::before {content:""; position:absolute; inset:0; z-index:-2; background:radial-gradient(#bfcef1 .85px,transparent 1px) 0 0/12px 12px; mask-image:linear-gradient(105deg,transparent 63%,#0009)}
+.art {position:absolute; z-index:-1; right:2%; top:50%; transform:translateY(-50%); width:23%; height:88%; max-width:208px; max-height:165px; stroke:none; pointer-events:none}
+.meta {gap:10px; color:#b7c2d6; font-size:14px; margin:0 0 10px}
+.meta span {color:#546784}
+.meta code {color:var(--blue); font-size:14px; font-weight:550}
+h1 {font-size:clamp(23px,1.95vw,30px); letter-spacing:.005em; line-height:1.4; font-weight:680; margin-right:13px; display:inline; vertical-align:middle}
+.location {vertical-align:middle; margin:4px 0}
+.intro p {margin-top:10px; color:#506079}
+.body {padding:24px var(--pad) 28px}
+h2 svg,dt svg {color:var(--blue); width:20px; height:20px}
+p,dd {line-height:1.8; color:var(--body)}
+.body p,.help-body p {margin:12px 0; font-size:14px}
+p code,dd code,footer code {color:#364664; background:#f1f4f9; border-radius:4px; padding:.1em .3em}
+a code {color:var(--blue)}
+p.caution {border-left:3px solid #efad45; color:#7e4910; padding:9px 13px; background:#fff8eb; border-radius:4px}
+.snippet {border-radius:11px; background:#19253b; color:#f3f6fc; margin:14px 0; overflow:hidden}
+.snippet-head {justify-content:space-between; color:#b7c6df; font-size:12.5px; gap:8px; padding:10px 15px 10px 19px; background:#ffffff07; border-bottom:1px solid #ffffff12}
+.copy {color:#f5f8ff; padding:4px 10px; border:1px solid #ffffff29; background:#ffffff0c; border-radius:7px; white-space:nowrap; font-size:13px; line-height:1.55}
+.copy:hover {background:#ffffff1f}
+.copy.done {color:#81f3cc}
+.copy svg {width:15px; height:15px}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:16px 20px 18px; font:14px/1.8 var(--mono); tab-size:2}
+pre code {font:inherit}
+.shell {color:#79e5cd}
+.option {color:#a7c6ff}
+dl {display:grid; grid-template-columns:max-content minmax(0,1fr); margin:23px 0 0; gap:19px 24px}
+dt {font-size:16px; font-weight:630; align-self:start; gap:9px}
+dd {min-width:0}
+footer {gap:9px; color:var(--muted); font-size:13px; margin-top:24px; padding-top:18px; border-top:1px solid #e8ecf3; flex-wrap:wrap}
+footer code {font-size:13px; background:none; color:#516583}
+dialog {padding:0; border:none; border-radius:16px; width:min(720px,94vw); max-height:88vh; color:inherit; box-shadow:0 20px 90px #0d23583b}
+dialog::backdrop {background:#0c1c3f66}
+dialog header {justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--line)}
+dialog header button {width:34px; height:34px; border-radius:8px; background:#f2f5fa}
+.help-body {max-height:calc(88vh - 67px); padding:6px 24px 24px; overflow-wrap:anywhere}
+h3 {font-size:17px; margin:20px 0 12px}
+#empty {text-align:center; margin:auto; padding:22px}
+#empty svg {width:30px; height:30px; color:#8b9cb6}
+#empty h3 {margin:8px 0}
+#empty p {font-size:14px}
+#reset {margin-top:16px; background:var(--blue); color:white; padding:7px 16px; border-radius:8px; font-size:14px}
+#back,.compact {display:none}
+#feedback {position:fixed; bottom:20px; left:50%; transform:translateX(-50%); padding:10px 18px; border-radius:10px; background:#162037; color:white; width:max-content; max-width:90%; box-shadow:0 4px 16px #1620371a; font-size:14px; z-index:2}
+#feedback:empty {display:none}
+.workspace.no-results {grid-template-columns:1fr}
+@media (max-width:1200px) {
+  .wrap {width:96%}
+  #sensors {gap:8px}
+  #sensors button {gap:8px; padding:13px 10px; font-size:14px}
+  #sensors svg {width:37px; height:37px; padding:7px}
+  main {gap:16px; padding:18px 0}
+  .workspace {gap:16px; grid-template-columns:320px minmax(0,1fr)}
+  .brand span {display:none}
+  .row {font-size:14px}
+}
+@media (min-width:801px) and (max-width:1000px) {
+  #sensors svg {width:24px; height:24px; padding:3px; border-radius:6px}
+  #sensors button {flex-direction:column; padding:9px 0; gap:3px}
+  #sensors small,.status {display:none}
+  .workspace {grid-template-columns:278px minmax(0,1fr)}
+  .row {padding:12px 9px}
+  .row small svg,.art {display:none}
+  .intro {padding-right:var(--pad)}
+  .detail {--pad:19px}
+  .list-head {padding:12px}
+  dl {gap:14px}
+}
+@media (max-width:800px) {
+  .wrap {width:100%}
+  .bar {flex-wrap:wrap; padding:14px 16px; gap:14px}
+  .brand {font-size:19px}
+  .logo {width:32px; height:32px}
+  .brand span,.status,#sensors,kbd,.detail,#list:empty {display:none}
+  .search {order:3; width:100%; height:40px}
+  input {font-size:16px}
+  main {padding:0; gap:0}
+  .workspace {display:flex; flex-direction:column; gap:0}
+  .panel {border:0; border-radius:0; flex:1}
+  .list-head {padding:10px 14px; gap:6px; justify-content:space-between}
+  .list-head h2,.selector svg:first-child {display:none}
+  .compact {display:flex; margin-left:0; order:-1}
+  select {padding-left:10px}
+  #count {background:none; padding:0 3px; font-size:12px; order:2}
+  #count:after {content:" 个"}
+  #help {padding:5px 9px; font-size:13px}
+  #back {display:inline-flex; color:var(--blue); font-size:14px; padding:12px 16px}
+  .reading .directory,.reading .search {display:none}
+  .reading .detail {display:block}
+  .detail {--pad:18px}
+  .intro {padding:14px var(--pad) 18px}
+  .art {width:22%; top:0; transform:none; max-height:85px}
+  h1 {display:block; margin:0 18% 7px 0; font-size:22px}
+  .intro p {margin-right:0}
+  .body {padding-block:18px}
+  dl {grid-template-columns:1fr; gap:7px}
+  dd {margin-bottom:10px}
+  pre {font-size:13px; padding:14px}
+  .snippet-head {padding:9px 12px}
+  .help-body {padding-inline:16px}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0">
+<defs>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="toolbox" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 13h20M7 12v3m10-3v3"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6.5h3.5l2-3h7l2 3H21a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 19V8A1.5 1.5 0 0 1 3 6.5Z"/><circle cx="12" cy="13" r="4.2"/><path d="M19 10h.1"/></symbol>
+  <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/></symbol>
+  <symbol id="ir" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="lidar" viewBox="0 0 24 24"><path d="M20.8 8.5A9.5 9.5 0 1 1 15.5 3.2M17.5 11.8a5.5 5.5 0 1 1-5.3-5.3M12 12l9-9"/><circle cx="12" cy="12" r="1.4"/></symbol>
+  <symbol id="uwb" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2m9.2 0a6.5 6.5 0 0 0 0-9.2M4.6 4.6a10.5 10.5 0 0 0 0 14.8m14.8 0a10.5 10.5 0 0 0 0-14.8"/></symbol>
+  <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 6 4 2 4.5v15C6 19 9 19 12 21c3-2 6-2 10-1.5v-15C18 4 15 4 12 6v15"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7m-7-7h17"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="local" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="robot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="14" rx="3"/><path d="M12 7V3m-2 0h4M2 12v4m20-4v4M9 12v2m6-2v2m-5 3h4"/></symbol>
+  <symbol id="bench" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7L3.5 20q-.5 1 1 1h15q1.5 0 1-1L14 10V3M7 15h10"/></symbol>
+  <symbol id="remote" viewBox="0 0 24 24"><path d="M4 16v4h16v-4M12 15V3m-5 5 5-5 5 5"/></symbol>
+  <symbol id="mixed" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 6 6L21 6"/></symbol>
+  <symbol id="input" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></symbol>
+  <symbol id="output" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></symbol>
+  <symbol id="source" viewBox="0 0 24 24"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/></symbol>
+  <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c8dcff"/></linearGradient>
+  <linearGradient id="blue" x2=".35" y2="1"><stop stop-color="#77a8ff"/><stop offset="1" stop-color="#325bd9"/></linearGradient>
+  <linearGradient id="side" x2="1" y2=".1"><stop stop-color="#b4ccfc"/><stop offset=".45" stop-color="#e7efff"/><stop offset="1" stop-color="#7596e4"/></linearGradient>
+  <symbol id="base" viewBox="0 0 200 150">
+    <g fill="none" stroke="#b4cffb" stroke-width="1.25"><path d="m10 100 85 43 90-45M29 121l59-29m48 39L18 72m47 53 111-55"/><path d="m18 95 77 39 85-42-77-39Z" fill="#dceaff" fill-opacity=".7"/></g>
+    <g fill="#6f9bed"><circle cx="29" cy="121" r="2.5"/><circle cx="185" cy="98" r="2.5"/><circle cx="18" cy="72" r="2"/><circle cx="136" cy="131" r="2"/></g>
+  </symbol>
+  <g id="plate" stroke="#83a9f7" stroke-width="1.1">
+    <path d="m38 76 66-33 60 30v8l-66 33-60-30Z" fill="url(#side)"/>
+    <path d="m38 76 66-33 60 30-66 33Z" fill="url(#glass)"/>
+    <path d="m98 106 66-33v8l-66 33Z" fill="#6f93e3"/>
+  </g>
+  <symbol id="art-toolbox" viewBox="0 0 200 150">
+    <use href="#base"/><use href="#plate" y="11"/><use href="#plate" y="-3"/>
+    <path d="m39 61 64-32 60 30-65 32Z" fill="url(#blue)"/>
+    <use href="#plate" y="-26"/>
+    <g transform="matrix(.95 .475 -1 .5 104 25)">
+      <rect width="21" height="21" rx="3" fill="url(#blue)"/><path d="m5 7 4 4-4 4m6 0h5" fill="none" stroke="white" stroke-width="2.3"/>
+      <path d="M28 6h15m-15 8h21M3 31h44M3 39h39M3 47h18" stroke="#719bea" stroke-width="3"/>
+    </g>
+  </symbol>
+  <g id="lens" transform="matrix(1 .45 0 1 0 0)">
+    <circle r="17" fill="#395ab0"/><circle cx="-3" cy="2" r="16" fill="url(#side)" stroke="#5884da"/>
+    <circle cx="-4" cy="2" r="13" fill="#1a3675"/><circle cx="-4" cy="2" r="9" fill="url(#blue)"/>
+    <circle cx="-4" cy="2" r="6" fill="#153270"/><circle cx="-7" cy="-2" r="3" fill="white"/>
+  </g>
+  <symbol id="art-camera" viewBox="0 0 200 150">
+    <use href="#base"/><g stroke="#769de4" stroke-width="1.3">
+    <path d="m34 40 31-16 110 51-31 16Z" fill="url(#glass)"/>
+    <path d="m144 91 31-16v39l-31 16Z" fill="url(#side)"/>
+    <path d="m34 40 110 51v39L34 79Z" fill="url(#blue)"/></g>
+    <use href="#lens" x="59" y="70"/><use href="#lens" x="124" y="100"/>
+    <path d="m82 76 16 7v12l-16-7z" fill="#284d9b"/><circle cx="89" cy="85" r="2" fill="#9affe7"/>
+  </symbol>
+  <symbol id="art-chip" viewBox="0 0 200 150">
+    <use href="#base"/><use href="#plate" y="6"/>
+    <g stroke="#4778df" stroke-width="5" stroke-dasharray="3 5" fill="none"><path d="m35 71 63 32 66-33-62-32Z"/></g>
+    <path d="m44 59 58-29 55 28v17l-58 29-55-28Z" fill="#274fbd"/>
+    <path d="m44 59 58-29 55 28-58 29Z" fill="url(#blue)"/>
+    <path d="m66 59 36-18 33 17-36 18Z" stroke="#c4daff" fill="#d2e5ff" stroke-width="2"/>
+    <path d="M100 60V19m0 41 28 14m-28-14L73 73" fill="none" stroke="#4369e3" stroke-width="2.5"/><circle cx="100" cy="19" r="4" fill="#375fd5"/>
+  </symbol>
+  <symbol id="art-ir" viewBox="0 0 200 150">
+    <use href="#base"/><use href="#plate" y="6"/>
+    <path d="m60 39 24-13 61 28v60l-24 12-61-28Z" fill="url(#side)" stroke="#79a1e4"/>
+    <path d="m60 39 61 28v59L60 98Z" fill="url(#blue)"/>
+    <use href="#lens" transform="translate(90 80) scale(1.32)"/>
+    <g stroke="#ff7469" stroke-width="3" fill="none"><path d="M58 70q-12 5-7 20m-2-27q-19 11-11 34m1-41q-27 15-14 49"/></g>
+  </symbol>
+  <symbol id="art-lidar" viewBox="0 0 200 150">
+    <use href="#base"/><path d="M54 49v48a46 19 0 0 0 92 0V49" fill="url(#side)" stroke="#7299ef"/>
+    <path d="M54 58v24a46 19 0 0 0 92 0V58" fill="#284da3"/><path d="M54 69a46 19 0 0 0 92 0" stroke="#5deffc" stroke-width="3"/>
+    <ellipse cx="100" cy="49" rx="46" ry="19" fill="url(#glass)" stroke="#6991e4"/>
+    <ellipse cx="100" cy="48" rx="34" ry="13" fill="url(#blue)"/>
+    <path d="M54 68c-62 5-37 43 46 43s108-37 46-43M54 74c-44 5-25 29 46 29s90-24 46-29" fill="none" stroke="#56beee" stroke-width="1.5"/>
+    <circle cx="158" cy="105" r="3" fill="#2e66e1"/>
+  </symbol>
+  <symbol id="art-uwb" viewBox="0 0 200 150">
+    <use href="#base"/><use href="#plate" y="8"/>
+    <path d="m53 81 50-25 47 23-50 25Z" fill="url(#blue)"/>
+    <path d="M100 80V50" stroke="#174cbe" stroke-width="6"/><circle cx="100" cy="47" r="10" fill="url(#blue)"/>
+    <g stroke-width="5" fill="none"><path d="M82 30q-16 16 0 35m36 0q16-19 0-35" stroke="#4575eb"/>
+    <path d="M70 21q-26 26 0 53m60 0q26-27 0-53" stroke="#77a8ff"/><path d="M58 12q-36 35 0 71m84 0q36-36 0-71" stroke="#abc7ff"/></g>
+  </symbol>
+</defs>
+</svg>
+<header class="top">
+  <div class="wrap bar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><path d="M9 21a10 10 0 1 1 18 0M13 19a5.5 5.5 0 1 1 10 0M18 17v10m-5 0h10" stroke-width="2.35"/><circle cx="18" cy="17" r="2" fill="white"/></svg>
+      MySensorTools<span>传感器工具手册</span>
+    </div>
+    <div class="search" role="search">
+      <svg aria-hidden="true"><use href="#search-icon"/></svg>
+      <input id="query" type="search" aria-label="搜索工具" placeholder="搜索工具、功能、话题或命令…" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+      <button id="clear" aria-label="清空搜索" hidden><svg><use href="#close"/></svg></button>
+    </div>
+    <div class="extras"><span class="status">离线可用</span><button id="help"><svg><use href="#book"/></svg>使用说明</button></div>
+  </div>
+</header>
+<main class="wrap">
+  <nav id="sensors" aria-label="按传感器分类"></nav>
+  <div class="workspace">
+    <section class="panel directory" aria-label="工具列表">
+      <div class="list-head">
+        <h2>工具列表</h2><span id="count" role="status"></span>
+        <label class="selector compact"><select id="sensor" aria-label="传感器分类"></select><svg><use href="#down"/></svg></label>
+        <label class="selector">
+          <svg><use href="#sliders"/></svg>
+          <select id="place" aria-label="运行位置">
+            <option value="">全部位置</option>
+            <option value="local">本地电脑</option>
+            <option value="robot">机器人在线</option>
+            <option value="bench">隔离台架</option>
+            <option value="remote">远程部署</option>
+          </select>
+          <svg><use href="#down"/></svg>
+        </label>
+      </div>
+      <div id="list"></div>
+      <div id="empty" hidden>
+        <svg><use href="#search-icon"/></svg>
+        <h3>没有匹配的工具</h3>
+        <p>试试其他关键词或运行位置</p>
+        <button id="reset">清空筛选</button>
+      </div>
+    </section>
+    <section class="panel detail" aria-label="工具详情" tabindex="0">
+      <button id="back"><svg><use href="#left"/></svg>返回工具列表</button>
+      <noscript>请启用浏览器的 JavaScript，或查看同目录的 TOOLS_GUIDE.md。</noscript>
+<!-- BEGIN generated guide -->
+<div id="instructions" hidden>
+<h3>在本地使用整个仓库</h3>
+<p>以下示例使用 Python 3.10+ 和 macOS / Linux 终端。在仓库根目录执行。已有虚拟环境时直接激活即可。</p>
+<pre data-lang="bash"><code>python3 -m venv .venv</code></pre>
+<pre data-lang="bash"><code>source .venv/bin/activate</code></pre>
+<pre data-lang="bash"><code>python3 -m pip install -r requirements.txt</code></pre>
+<pre data-lang="bash"><code>python3 tools.py list</code></pre>
+<pre data-lang="bash"><code>python3 tools.py list 雷达</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run imu</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run imu analyze --help</code></pre>
+<p><code>run</code> 后只给工具名会显示帮助。执行任务需带上输入或选项。子命令的选项可以继续用 <code>--help</code> 查看。</p>
+<p>示例中的 <code>data/</code> 代表你自己的数据目录，<code>output/</code> 代表结果目录。把示例文件名、时间、话题、尺寸、单位和串口换成实际值。含空格的路径用双引号包起来。每轮建议使用新输出目录，避免覆盖旧结果。</p>
+<p>相对路径通常从执行命令的当前目录算起。<code>imu-vibration</code> 配置中的路径从 JSON 所在目录算起，<code>camera-intrinsics</code> 在标定文件旁边写结果。</p>
+<p>无图形桌面时可以先运行 <code>export MPLBACKEND=Agg</code>，画图时指定输出路径。需要交互式点云窗口时可选装 Open3D。</p>
+<h3>在机器人或单独复制的目录使用</h3>
+<p>按独立目录清单（<code>INDEPENDENT_TOOLS.md</code>）复制整个工具目录，保留 <code>sensor_tools</code>、配置和脚本子目录。在目标机进入复制后的目录，安装该目录自己的依赖。以 <code>uwb/smoke_test</code> 为例。</p>
+<pre data-lang="bash"><code>python3 -m pip install -r requirements.txt</code></pre>
+<pre data-lang="bash"><code>python3 uwb_smoke_test.py --help</code></pre>
+<p>本手册统一给出从仓库根目录运行的命令。只复制目录时，把 <code>python3 tools.py run 工具名</code> 换成 <code>python3 入口脚本.py</code>，后面的参数保持原样。Markdown 手册每节顶部和离线网页详情底部都标有脚本路径。雷达序号检查需保留 <code>scripts/check_sequence.py</code> 的相对子目录。直接运行脚本时请带上示例参数，查看帮助时显式加 <code>--help</code>。自动显示帮助是仓库入口提供的功能。</p>
+<p>在线工具优先使用部署环境里的 <code>aorta</code>、<code>aorta-record</code>，也会查找 <code>/app/aorta/bin</code>。如存在 <code>/app/script/env.sh</code>，调用时会加载它。特殊部署可通过 <code>AORTA_ENV_SCRIPT</code>、<code>AORTA_CLI</code>、<code>AORTA_RECORDER</code> 指定路径。根据实际话题可见性选择 X5 或 S100 等板卡，保留设备已部署的会话配置。</p>
+<h3>读录包和报告时先看这三项</h3>
+<p>1. <strong>通道</strong>　先用 <code>python3 tools.py run imu topics data/robot.mcap</code> 查看全部通道。支持内嵌 ROS CDR、Aorta FlatBuffers/BFBS 和 JSON。<code>/uwb/data</code> 可匹配 <code>uwb/ranging</code>，X5、S100 的 <code>vlog</code> 也兼容 <code>vlog_batch</code>。短名匹配多个通道时，用工具对应的话题参数指定录包中的完整通道，如 <code>aorta/default/pub/uwb/ranging</code>。</p>
+<p>2. <strong>时间和单位</strong>　传感器源时间、MCAP 发布时间和录制时间可能不同。定位跨传感器事件前先确认时钟基准。示例中的 5 Hz、曝光参数和测量单位均需按实际采集配置核对。</p>
+<p>3. <strong>状态</strong>　<code>camera-capture</code>、<code>lidar-check</code>、<code>uwb-smoke</code> 的检查结果用 <code>PASS</code>、<code>FAIL</code>、<code>INCOMPLETE</code> 表示，通常对应退出码 0、1、2。命令参数错误也可能返回 2，请结合终端提示和报告判断。其他工具成功写出文件仅说明完成处理。</p>
+<h3>激光雷达</h3>
+<p>先辨别录包内容。一个雷达包可能跨多条 MCAP 消息，原始包工具会先重组再检查。只有 <code>/lidar_points</code> 时可直接用 <code>lidar-check --mode pc2</code>。有万集 WLR-722Z 原始包 <code>/lidar_packets</code> 时，才能重组子包、查序号或再次生成 PCD。快速看形状选 <code>lidar-xyzi</code>，研究逐点时间选 <code>lidar-pcd</code>。</p>
+<h3>UWB</h3>
+<p>先看数据来源。机器人在线状态用 <code>uwb-smoke</code>。BLE 台架产生的串口 CSV 用 <code>uwb-angle</code>、<code>uwb-angles</code> 或 <code>uwb-logs</code>。录包里的测距话题用 <code>uwb-csv</code> 或 <code>uwb-clean</code>。要评估误差，还需准备带真值的录包或供应商原始 CSV。</p>
+<h3>相关资料</h3>
+<p>独立复制目录与系统依赖（<code>INDEPENDENT_TOOLS.md</code>）列出可直接复制的文件夹和兼容脚本。</p>
+<p>IMU 寄存器工具（<code>../imu/imu_reg_tools/README.md</code>）单独编译运行，不计入上面 43 个 Python 入口。</p>
+<p>雷达时间模式与窗口（<code>../lidar/packets_parse/README_TIMESTAMP_RANGE.md</code>）说明源时间筛选与匹配限制。</p>
+<p>迁移验证记录（<code>AORTA_MIGRATION_STATUS.md</code>）和逐工具验证表（<code>TOOL_VALIDATION_MATRIX.md</code>）记录历史验证范围。当前部署版本和实机状态需要现场确认。</p>
+<p>旧 ROS 台架 <code>uwb/bench_control</code> 保持独立。设备配置、录包、现场日志和生成的报告留在受控的数据目录，避免提交到公开仓库。</p>
+</div>
+<article id="logs" data-sensor="通用工具" data-places="local" data-summary="导出 MCAP 中的 X5、S100 或指定日志" hidden>
+<header class="intro">
+<div class="meta"><span>通用工具</span> / <code>logs</code></div>
+<h1>导出设备日志</h1>
+<span class="location">本地电脑</span>
+<p>把 MCAP 里的设备日志转成文本。需要按时间查故障、搜索模块名或对照两块板卡时使用。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run logs data/robot.mcap -o output/logs</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含 <code>/x5/vlog</code> 或 <code>/s100/vlog</code> 的 MCAP。自定义通道时用 <code>--topic 话题=文件名</code>，可重复指定，会替换默认映射。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/logs/</code> 下按实际有数据的话题生成 <code>x5_vlog.txt</code>、<code>s100_vlog.txt</code>，终端列出每个话题的条数。完全没有匹配日志时返回错误。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>common/parse_mcap_log.py</code></footer>
+</div>
+</article>
+<article id="case" data-sensor="通用工具" data-places="local" data-summary="创建排查目录和问题记录模板" hidden>
+<header class="intro">
+<div class="meta"><span>通用工具</span> / <code>case</code></div>
+<h1>建立问题排查目录</h1>
+<span class="location">本地电脑</span>
+<p>将同一问题的录包、日志和截图整理到一个事件目录，生成问题记录和排查模板，适合现场资料归档。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run case data/robot.mcap --case-id imu_review --symptom &quot;静止时加速度突变&quot;</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>一个或多个文件或目录，目录会递归扫描。可加 <code>--time</code> 记录北京时间、<code>--symptom</code> 写现象。不同输入中的同名资料需先分开或改名。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>debug_cases/imu_review/</code> 下的 <code>issue.yaml</code>、<code>data/</code>、<code>screenshots/</code> 和 <code>reports/triage.md</code>。默认使用符号链接，要独立带走数据时加 <code>--copy</code>。已有同名案例默认拒绝写入。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>common/create_debug_case.py</code></footer>
+</div>
+</article>
+<article id="camera-capture" data-sensor="相机与 ISP" data-places="robot" data-summary="在线采集双目 ISP 数据并核对话题" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-capture</code></div>
+<h1>采集双目图像和 ISP 状态</h1>
+<span class="location">机器人在线</span>
+<p>排查左右目缺帧、ISP 参数或相机配置。保存一段双目数据和当时可读的配置，逐话题核对实际消息数。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-capture --mode isp --duration 5 --label bench --output-root /tmp/stereo_check</code></pre>
+<p>只复制 <code>camera/</code> 时，在该目录执行同一任务。</p>
+<pre data-lang="bash"><code>python3 capture_stereo_isp.py --mode isp --duration 5 --label bench --output-root /tmp/stereo_check</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>可访问双目话题的 Aorta 环境。<code>review</code> 采集左右目 H.265，默认 <code>isp</code> 增加四分之一尺寸 NV12、ISP 状态和相机信息，<code>full</code> 再请求更多分辨率和编码。配置目录默认 <code>/app/stereo/config</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>/tmp/stereo_check/时间_标签_模式/</code> 中的 <code>stereo.mcap</code>、<code>metadata/manifest.json</code>、<code>metadata/record.log</code>、可读取的配置副本及 <code>metadata/SHA256SUMS.txt</code>。先查 <code>message_counts</code> 和 <code>missing_topics</code>，再看 <code>missing_config_files</code>。缺少请求的话题会标记为 <code>INCOMPLETE</code>。缺少配置文件会单独列出，采集通过后仍需核对。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/capture_stereo_isp.py</code></footer>
+</div>
+</article>
+<article id="camera-intrinsics" data-sensor="相机与 ISP" data-places="local" data-summary="批量汇总标定内参与畸变" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-intrinsics</code></div>
+<h1>汇总双目标定内参</h1>
+<span class="location">本地电脑</span>
+<p>批量比较左右目焦距、主点相对图像中心的偏差和畸变曲线，筛选需要复核的模组。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-intrinsics --input data/pinhole.yaml</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>--input</code> 可指定一份双目标定 YAML，或包含多份 <code>.yaml</code>、<code>.yml</code> 的目录。目录只扫描当前层。支持旧版左右目矩阵和 <code>cameras[]</code> 结构。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>标定文件所在目录的 <code>distortion_analysis_时间/</code>，包含 <code>calibration_analysis.csv</code> 和畸变曲线图。终端列出偏差较大的文件。某份文件解析失败时应同时检查失败清单。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/distortion/stereo_intrinsic.py</code></footer>
+</div>
+</article>
+<article id="camera-ring" data-sensor="相机与 ISP" data-places="local" data-summary="针孔相机畸变环" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-ring</code></div>
+<h1>查看针孔镜头去畸变区域</h1>
+<span class="location">本地电脑</span>
+<p>查看针孔镜头去畸变后哪些边缘像素可用，便于评估黑边和裁剪范围。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-ring data/pinhole.yaml -o output/pinhole</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>径向切向模型 <code>radial_tangential</code> 的 YAML 或标定文本，须包含图像尺寸、内参和对应畸变参数。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/pinhole/</code> 下每个相机一张 <code>相机标签_Distortion_Ring.png</code>。白色表示映射到原图的区域，黑色表示超出原图的区域。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/distortion/visualize_distortion_ring.py</code></footer>
+</div>
+</article>
+<article id="camera-fisheye" data-sensor="相机与 ISP" data-places="local" data-summary="鱼眼相机畸变环" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-fisheye</code></div>
+<h1>查看鱼眼镜头去畸变区域</h1>
+<span class="location">本地电脑</span>
+<p>使用鱼眼投影检查大视场镜头校正后的有效区域。先核对标定模型，避免误用针孔参数。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-fisheye data/fisheye.yaml -o output/fisheye</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>equidistant</code> 鱼眼标定 YAML 或对应的标定文本，包含图像尺寸、内参及四个鱼眼畸变系数。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/fisheye/</code> 下每个相机一张 <code>相机标签_Fisheye_Distortion_Ring.png</code>。它展示重映射覆盖范围，实际标定误差还需用独立数据评估。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/distortion/visualize_distortion_ring_fisheye.py</code></footer>
+</div>
+</article>
+<article id="camera-demo" data-sensor="相机与 ISP" data-places="local" data-summary="历史标定示例图" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-demo</code></div>
+<h1>运行内置畸变示例</h1>
+<span class="location">本地电脑</span>
+<p>手里还没有标定文件时，先确认图像处理环境可用，熟悉掩膜和网格图的样子。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-demo --output-dir output/demo</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>使用脚本内置的历史 CAM0、CAM1 参数，只需指定输出目录。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/demo/</code> 下的 <code>CAM0_mask.png</code>、<code>CAM0_grid.png</code> 及 CAM1 的对应两图。评估当前设备时请用 <a href="#camera-ring"><code>camera-ring</code></a> 或 <a href="#camera-fisheye"><code>camera-fisheye</code></a> 读取实测标定。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/distortion/visualize_distortion_ring_test.py</code></footer>
+</div>
+</article>
+<article id="camera-blur" data-sensor="相机与 ISP" data-places="local" data-summary="估算运动模糊与曝光上限" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-blur</code></div>
+<h1>估算运动模糊与曝光上限</h1>
+<span class="location">本地电脑</span>
+<p>估算机器人转头或目标横向运动时，指定曝光会产生多长的拖影。下面两行分别演示旋转和横移，可任选一行。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-blur --width 1920 --hfov 96.8 --angular-speed-dps 60 --exposure-ms 5 --max-blur-px 3</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run camera-blur --width 1920 --hfov 96.8 --speed-mps 1 --distance-m 2 --exposure-ms 5 --max-blur-px 3</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>水平分辨率 <code>--width</code>、水平视场角 <code>--hfov</code>（度）、曝光毫秒数、允许模糊像素数。运动条件选角速度（度/秒），或同时给出横向速度（米/秒）与距离（米）。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端打印模糊像素数和估算曝光上限（毫秒）。采用均匀角像素密度近似，速度为零时运动项给出的上限为 <code>inf</code>。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/distortion/motion_blur_calculator.py</code></footer>
+</div>
+</article>
+<article id="camera-eeprom" data-sensor="相机与 ISP" data-places="local" data-summary="从 EEPROM 转储解析模组信息" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>camera-eeprom</code></div>
+<h1>解析模组 EEPROM 转储</h1>
+<span class="location">本地电脑</span>
+<p>查看已导出的 SC230AI 双目模组 EEPROM 头部和候选序列号。命令直接读文本，无需接入 I²C。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run camera-eeprom --file data/eeprom.txt</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>包含 <code>0xXX</code> 字节或纯十六进制的文本，至少 33 字节。<code>--file</code>、<code>--hex</code>、<code>--interactive</code> 三选一。<code>--sn-offset</code> 默认 395，需核对供应商布局。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端打印首字节、32 字节头、候选 SN 的十六进制和可打印字符。<code>heuristic_printable_run</code> 表示根据可打印字符推测，<code>not_found</code> 表示未找到。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/eeprom/parse_eeprom.py</code></footer>
+</div>
+</article>
+<article id="isp-diff" data-sensor="相机与 ISP" data-places="local" data-summary="比较两份 ISP JSON，定位参数差异" hidden>
+<header class="intro">
+<div class="meta"><span>相机与 ISP</span> / <code>isp-diff</code></div>
+<h1>比较两份 ISP 参数</h1>
+<span class="location">本地电脑</span>
+<p>核对调参前后哪些字段或数组元素发生变化。下面的示例使用仓库自带的两份历史样例，可直接运行。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run isp-diff camera/isp_json/sc230ai_tuning_0912.json camera/isp_json/sc230ai_tuning_0930.json --limit 10</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>两份顶层为对象的 JSON，先旧后新。<code>--limit 10</code> 展示前十处并统计全部差异，<code>--summary</code> 只看总数。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端显示新增、删除、修改的字段路径及新旧值。发现差异时仍可正常退出，应查看报告内容判断参数变化。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>camera/isp_json/compare_json.py</code></footer>
+</div>
+</article>
+<article id="imu" data-sensor="IMU" data-places="local" data-summary="查看 MCAP 话题、IMU 异常和关联日志" hidden>
+<header class="intro">
+<div class="meta"><span>IMU</span> / <code>imu</code></div>
+<h1>检查 IMU 样本并关联日志</h1>
+<span class="location">本地电脑</span>
+<p>怀疑加速度突变、异常值或需要对齐故障时刻时，先用 <code>topics</code> 查话题，再用 <code>analyze</code> 统计加速度模长，或用 <code>logs</code> 单独筛选日志。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run imu topics data/robot.mcap</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run imu analyze data/robot.mcap --topics /imu_raw,/lidar_imu --no-include-logs</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run imu logs data/robot.mcap --log-topics /x5/vlog,/s100/vlog --log-limit 20</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>MCAP 和逗号分隔的话题名。<code>--start</code>、<code>--end</code> 按北京时间筛选 MCAP 录制时间，含开始、不含结束。也可传 <code>--center &quot;2026-01-01 12:00:00.000&quot; --window-seconds 2</code>，查看中心前后各 2 秒。日期需换成实际故障时间。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端显示通道、消息数、样本数、模长分位数、超界计数 <code>bad_count</code> 和关联日志。<code>--min-norm</code> 与 <code>--max-norm</code> 默认 0.1 和 50，沿用数据源单位。不同 IMU 需先核对单位再解释超界数。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>imu/mcap_analysis/analyze_imu_mcap.py</code></footer>
+</div>
+</article>
+<article id="imu-vibration" data-sensor="IMU" data-places="local" data-summary="对比 MCAP 或 DB3 振动数据" hidden>
+<header class="intro">
+<div class="meta"><span>IMU</span> / <code>imu-vibration</code></div>
+<h1>比较不同工况的振动</h1>
+<span class="location">本地电脑</span>
+<p>对比减振垫、安装方式或不同动作下的振动强度和主要频率。每个条件可选多段时间，脚本分段做 FFT 后在共同频率范围内平均。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p>将下面的示例保存为 <code>data/windows.json</code>。两份录包放在该 JSON 旁边，起始时间替换为各自录包内的实际时间。</p>
+<pre data-lang="json"><code>{
+  &quot;baseline&quot;: {&quot;path&quot;: &quot;before.mcap&quot;, &quot;starts&quot;: [1700000000.2, 1700000010.5]},
+  &quot;with_pad&quot;: {&quot;path&quot;: &quot;after.mcap&quot;, &quot;starts&quot;: [1700000060.0, 1700000070.0]}
+}</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run imu-vibration --config data/windows.json --duration 1.5 \
+  --topic imu_raw --gyro-unit dps --accel-unit g --output-dir output/vibration</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>MCAP 或 ROS 2 bag 目录，以及工况 JSON。<code>starts</code> 使用录制时间的 Unix 秒，<code>--duration</code> 是每段时长。每段至少四个样本且时间戳不能重复。<code>--gyro-unit</code> 可选 <code>dps</code>、<code>rad/s</code>，<code>--accel-unit</code> 可选 <code>g</code>、<code>m/s^2</code>，只标注单位，不做换算。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/vibration/</code> 下的 <code>vibration_stats.csv</code>、<code>vibration_time_domain.png</code>、<code>vibration_fft.png</code>、<code>vibration_stats_bar.png</code>。优先用 <code>1_No_Pad</code> 作基准，没有该名称时用 JSON 第一组。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>imu/vibration/analyze_vibration.py</code></footer>
+</div>
+</article>
+<article id="ir-export" data-sensor="红外" data-places="local" data-summary="从 MCAP 导出红外灰度图和帧清单" hidden>
+<header class="intro">
+<div class="meta"><span>红外</span> / <code>ir-export</code></div>
+<h1>从录包导出红外灰度帧</h1>
+<span class="location">本地电脑</span>
+<p>逐帧检查曝光、反光、遮挡和标记可见性，也可用时间索引定位某一张图。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run ir-export data/infrared.mcap --max-frames 20 --output-dir output/ir</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含原始图像的 MCAP，默认话题 <code>/infrared_camera/image_raw</code>，用 <code>--topic</code> 更换。默认最多 100 帧。仅有 H.265 码流时不能直接按 RAW 解码。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/ir/</code> 下的 <code>frame_序号_时间戳.png</code> 和 <code>frames.csv</code>。清单列出源时间、录制时间、编码和尺寸。源时间缺失时回退到发布时间。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>infrared/raw_tools/IrConverter.py</code></footer>
+</div>
+</article>
+<article id="ir-raw" data-sensor="红外" data-places="local" data-summary="按尺寸、编码与步长读取 RAW" hidden>
+<header class="intro">
+<div class="meta"><span>红外</span> / <code>ir-raw</code></div>
+<h1>还原单帧 RAW 图像</h1>
+<span class="location">本地电脑</span>
+<p>拿到传感器导出的单帧二进制文件时，核对行对齐、像素格式和成像效果。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run ir-raw data/ir.raw --width 1536 --height 1160 --encoding mono8 --output-dir output/raw</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>单帧 RAW、实际宽高和编码。支持 <code>mono8</code>、<code>yuyv</code>、<code>uyvy</code>、<code>nv12</code>、<code>rgb8</code>、<code>bgr8</code>。有行填充时用 <code>--step</code> 指定含填充的每行字节数。示例是紧密排列的 1536 × 1160 单通道图。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/raw/ir.png</code>。文件长度不匹配时先检查编码、行跨度和帧数，不要靠截断文件凑尺寸。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>infrared/raw_tools/read_local_raw.py</code></footer>
+</div>
+</article>
+<article id="ir-tag" data-sensor="红外" data-places="local robot" data-summary="离线或在线统计红外 AprilTag 检出和位姿" hidden>
+<header class="intro">
+<div class="meta"><span>红外</span> / <code>ir-tag</code></div>
+<h1>统计红外 AprilTag 检出率</h1>
+<span class="location">本地电脑或机器人在线</span>
+<p>比较不同光照、距离或曝光下目标标记的可见性，定位漏检帧。只处理 <code>tagCircle21h7</code>，不控制补光或相机开关。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p data-mode="local"><strong>本地读取录包</strong>，保留未检出帧和标注图。</p>
+<pre data-lang="bash" data-mode="local"><code>python3 tools.py run ir-tag --mcap data/infrared.mcap --target-tag-id 2 --margin-threshold 50 \
+  --save-failed-frames --save-annotated --image-save-dir output/ir_tag</code></pre>
+<p data-mode="robot"><strong>机器人在线采集</strong>，在完整仓库根目录运行以下命令。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 tools.py run ir-tag --duration 5 --tag bench --image-save-dir /tmp/ir_check</code></pre>
+<p data-mode="robot">只复制 <code>infrared/ir_qr_bench/</code> 时，在该目录改用下面的命令。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 ir_qr_bench.py --duration 5 --tag bench --image-save-dir /tmp/ir_check</code></pre>
+<p>若需位姿，成对提供 <code>--calibration</code> 和 <code>--tag-size</code>。标定中需要 <code>infrared</code> 相机，尺寸须与图像一致，标签边长按检测器定义用米填写。输出表示标记在相机坐标系中的位姿，推算机器人相对充电桩的位姿还需要外参与桩体几何关系。</p>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>离线传 <code>--mcap</code>，在线从 <code>/infrared_camera/image_raw</code> 录制。默认目标 ID 为 2，判定余量 <code>decision_margin</code> 至少 50，最多分析 1000 帧。<code>--tag</code> 只为输出目录命名，目标编号用 <code>--target-tag-id</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>--image-save-dir</code> 下新建带时间和标签的子目录，内有 <code>frames.csv</code>、<code>report.json</code>。可选保存 <code>failed/</code>、<code>annotated/</code>，在线还保留 <code>capture.mcap</code>。检出率为通过目标 ID 和余量条件的帧数除以已分析帧数。工具不设硬件验收阈值。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>infrared/ir_qr_bench/ir_qr_bench.py</code></footer>
+</div>
+</article>
+<article id="lidar-check" data-sensor="激光雷达" data-places="local robot" data-summary="检查 MCAP 或在线点云、原始包与时间戳" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-check</code></div>
+<h1>检查点云和原始包</h1>
+<span class="location">本地电脑或机器人在线</span>
+<p>排查点云无输出、CRC 校验异常、序号不连续或时间倒退。<code>pc2</code> 只看点云，<code>raw</code> 只看原始包，默认 <code>both</code> 同时检查两者。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p data-mode="local"><strong>本地检查只有原始包的录包</strong></p>
+<pre data-lang="bash" data-mode="local"><code>python3 tools.py run lidar-check --mcap data/lidar.mcap --mode raw --output output/lidar/check.json</code></pre>
+<p data-mode="robot"><strong>机器人在线检查两路数据</strong>，在完整仓库根目录运行以下命令。临时录包会在检查结束后清理。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 tools.py run lidar-check --mode both --timeout 5 --output /tmp/lidar-check.json</code></pre>
+<p data-mode="robot">只复制 <code>lidar/realtime_check/</code> 时，在该目录改用下面的命令。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 lidar_realtime_check.py --mode both --timeout 5 --output /tmp/lidar-check.json</code></pre>
+<p>另有 <code>--mode udp</code>，它在接收机上独占绑定 <code>--udp-port</code>（默认 3001），只统计收到的包数和字节数。仅用于空闲测试端口，不能与 <code>--mcap</code> 合用。</p>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>离线指定 <code>--mcap</code>，在线指定采集秒数 <code>--timeout</code>。需要改通道时用 <code>--points-topic</code>、<code>--packets-topic</code>。<code>--max-frames</code> 默认限制解码 10 帧点云，对原始包检查量没有限制。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端打印 JSON，<code>--output</code> 同时保存报告。重点看 <code>status</code>、<code>pointcloud_frames</code>、<code>raw_point_packets</code>、<code>crc_failures</code> 和 <code>sequence_discontinuities</code>。CRC 失败、点云时间倒退或已检查的点云全部无有效点时返回 <code>FAIL</code>。若无这些异常但缺少所选数据流，则返回 <code>INCOMPLETE</code>。单凭序号不连续无法判定 UDP 丢包。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/realtime_check/lidar_realtime_check.py</code></footer>
+</div>
+</article>
+<article id="lidar-sequence" data-sensor="激光雷达" data-places="local" data-summary="检查包序号与方位角连续性" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-sequence</code></div>
+<h1>核对包序号和方位角</h1>
+<span class="location">本地电脑</span>
+<p>检查扫描边界异常。先排除 CRC 错误包，再定位序号重复、前跳、回退和连续两个包都靠近 360° 的位置。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-sequence data/lidar.mcap --resolution 60</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含原始包的 MCAP。<code>--resolution 60</code> 表示方位角步长 0.60°，1.20° 的数据改用 <code>120</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端显示排除的坏包数、有效包数、各类异常总数及前 20 个示例位置。只有统计结果，不生成点云。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/scripts/check_sequence.py</code></footer>
+</div>
+</article>
+<article id="lidar-calibration" data-sensor="激光雷达" data-places="local" data-summary="汇总 16 通道角度标定表" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-calibration</code></div>
+<h1>核对通道角度表</h1>
+<span class="location">本地电脑</span>
+<p>点云几何异常或更换雷达后，先核对通道顺序和角度范围。可在同一命令后依次列出多张表进行对照。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-calibration lidar/packets_parse/config/calibration/Vanjee_722z_VA.csv</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>无表头 CSV，16 行对应 CH0 至 CH15，分别为垂直角和水平修正角，单位为度。示例使用仓库参考表（<code>../lidar/packets_parse/config/calibration/Vanjee_722z_VA.csv</code>）。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端列出逐通道参数、垂直角范围和水平偏移范围。做定量测量时还需确认设备实际标定表。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/analyze_calibration.py</code></footer>
+</div>
+</article>
+<article id="lidar-xyzi" data-sensor="激光雷达" data-places="local" data-summary="按发布时刻导出 XYZI 点云" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-xyzi</code></div>
+<h1>快速导出普通点云</h1>
+<span class="location">本地电脑</span>
+<p>快速预览场景几何、障碍物轮廓和反射强度，后续可接 <code>pcd-view</code> 或 <code>pcd-convert</code>。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-xyzi data/lidar.mcap --max-frames 3 -o output/xyzi</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>原始包 MCAP。可用 <code>--calibration</code> 指定设备角度表。示例限制前三帧，删除 <code>--max-frames 3</code> 可处理整个录包。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/xyzi/</code> 中的 <code>frame_帧号_秒.pcd</code>，字段为 <code>x y z intensity</code>。文件名取帧内首个有效点云包所在消息的发布时间。首尾可能只有部分扫描。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/extract_lidar_pcd.py</code></footer>
+</div>
+</article>
+<article id="lidar-pcd" data-sensor="激光雷达" data-places="local" data-summary="按雷达源时间导出带逐点时间戳的 PCD" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-pcd</code></div>
+<h1>导出逐点时间和帧时间表</h1>
+<span class="location">本地电脑</span>
+<p>定位帧内或帧间时间倒退、检查运动补偿输入。默认 <code>new_driver</code> 按通道偏移从包时间回推，保留 <code>per_packet</code>、<code>driver_original</code> 两种历史模型用于对照。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-pcd data/lidar.mcap --mode new_driver --save-pcd --max-frames 3 --output-dir output/timed</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>原始包 MCAP。<code>--start</code> 和 <code>--end</code> 须成对给出，按雷达源时间的 Unix 秒筛选包，包含两个端点。<code>--invalid-points</code> 可选 <code>nan</code>、<code>zero</code>、<code>drop</code>，默认 <code>nan</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/timed/new_driver/frame_timestamps_new_driver.csv</code> 记录帧首尾时间、点数和部分帧标记。只有加 <code>--save-pcd</code> 才保存含 <code>timestamp</code> 的 PCD，逐点时间为 float64 秒。<code>--binary</code> 可改用二进制 PCD。帧首尾按原始点序计算，时间倒退时不能用最小值和最大值代替。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/extract_lidar_pcd_with_ts.py</code></footer>
+</div>
+</article>
+<article id="lidar-compare" data-sensor="激光雷达" data-places="local" data-summary="对比三种时间戳模型" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-compare</code></div>
+<h1>比较不同时间戳模型</h1>
+<span class="location">本地电脑</span>
+<p>核查更换时间算法后帧首尾偏移和倒退次数是否变化。先用 <a href="#lidar-pcd"><code>lidar-pcd</code></a> 导出 <code>new_driver</code> 的帧时间表，再生成另一种模式的 CSV。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-pcd data/lidar.mcap --mode per_packet --max-frames 3 --output-dir output/timed</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run lidar-compare output/timed/new_driver/frame_timestamps_new_driver.csv \
+  output/timed/per_packet/frame_timestamps_per_packet.csv --output output/timed/compare.json</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>第一份 CSV 为基准，后续一份或多份为候选。各次提取需使用同一录包、时间范围、标定及无效点策略。默认帧末容差 50 ms。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端和 <code>output/timed/compare.json</code> 中列出首尾时间差、倒退次数与未匹配数。只接受点数相同、非部分帧、时间窗口内双向唯一的配对，仍需原始包确认扫描身份。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/compare_timestamp_modes.py</code></footer>
+</div>
+</article>
+<article id="pcd-time" data-sensor="激光雷达" data-places="local" data-summary="从文件名统计 PCD 帧间隔" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>pcd-time</code></div>
+<h1>从文件名检查帧间隔</h1>
+<span class="location">本地电脑</span>
+<p>已有一批 PCD，想快速发现跳时或倒退。默认按数字帧号排序，避免时间排序掩盖倒退。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run pcd-time output/timed/new_driver --order frame</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>包含 <code>frame_帧号_秒.小数.pcd</code> 的目录，也兼容时间后带 <code>s</code> 的旧命名。至少两帧才能计算间隔。示例目录来自 <a href="#lidar-pcd"><code>lidar-pcd</code></a> 的 <code>--save-pcd</code> 输出。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端列出前 50 帧、UTC 时间范围、间隔统计和估算频率。只读取文件名，不能检查帧内逐点时间。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/timestamp_utils.py</code></footer>
+</div>
+</article>
+<article id="pcd-quality" data-sensor="激光雷达" data-places="local" data-summary="统计点云质量与帧率" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>pcd-quality</code></div>
+<h1>统计点云质量和帧率</h1>
+<span class="location">本地电脑</span>
+<p>比较各帧点数、距离、高度、强度及帧间隔，筛查点数突变或不规则出帧。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run pcd-quality output/timed/new_driver --expected-hz 5</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含 XYZI 字段的 PCD 目录，示例沿用 <a href="#lidar-pcd"><code>lidar-pcd</code></a> 保存的点云。按 5 Hz 检查，有其他转速时按实际帧率调整 <code>--expected-hz</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端显示逐帧统计、整体分布、异常帧及可解析的文件名时间信息。间隔大于标称周期 1.5 倍或小于 0.5 倍时单独统计。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/analyze_pcd_quality.py</code></footer>
+</div>
+</article>
+<article id="pcd-view" data-sensor="激光雷达" data-places="local" data-summary="预览点云或保存 PNG" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>pcd-view</code></div>
+<h1>预览指定帧并导出图片</h1>
+<span class="location">本地电脑</span>
+<p>查看某帧空间形状、离群点和高度分布，或给排查报告导出截图。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run pcd-view --pcd-dir output/xyzi --output output/first.png</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>--pcd-dir</code> 指向按帧命名的 PCD 目录。示例目录来自 <a href="#lidar-xyzi"><code>lidar-xyzi</code></a>。省略帧号时打开首个可用帧，要看第 2 帧可在 <code>pcd-view</code> 后加 <code>2</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端打印点数和坐标范围，示例生成按高度着色的 <code>output/first.png</code>。省略 <code>--output</code> 时尝试 Open3D 或 Matplotlib 交互窗口。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/visualize_pcd.py</code></footer>
+</div>
+</article>
+<article id="pcd-convert" data-sensor="激光雷达" data-places="local" data-summary="合并、降采样或转换点云格式" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>pcd-convert</code></div>
+<h1>合并降采样和转换点云</h1>
+<span class="location">本地电脑</span>
+<p>合并静态场景多帧，降低点密度后交给其他软件。直接合并不进行运动补偿和坐标配准。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run pcd-convert merge_downsample --pcd-dir output/xyzi --voxel-size 0.05 --output output/merged.pcd</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run pcd-convert export output/merged.pcd --format las --output output/merged.las</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>merge</code> 或 <code>merge_downsample</code> 读取帧目录，例如 <a href="#lidar-xyzi"><code>lidar-xyzi</code></a> 的输出，<code>--voxel-size 0.05</code> 表示 5 cm 体素。<code>export</code> 读取单个 PCD，格式支持 <code>pcd_ascii</code>、<code>xyz</code>、<code>ply</code>、<code>las</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>示例依次生成 <code>output/merged.pcd</code> 和 <code>output/merged.las</code>。体素内保留首个点。转换只使用 XYZI，逐点时间、线号等扩展字段请保留在原文件里。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/point_cloud_tools.py</code></footer>
+</div>
+</article>
+<article id="lidar-foxglove" data-sensor="激光雷达" data-places="local" data-summary="向 MCAP 副本追加 Foxglove 预览点云" hidden>
+<header class="intro">
+<div class="meta"><span>激光雷达</span> / <code>lidar-foxglove</code></div>
+<h1>给录包追加预览点云</h1>
+<span class="location">本地电脑</span>
+<p>在 Foxglove 里把雷达预览与其他传感器一起回放，适合只有原始包的录包。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run lidar-foxglove data/lidar.mcap output/preview.mcap --max-frames 3</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>源 MCAP 和一个尚不存在的目标文件，可用 <code>--calibration</code> 指定设备角度表。<code>--max-frames</code> 仅限制追加的预览帧。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/preview.mcap</code> 保留原记录并追加 <code>/sensor_tools/lidar_points_preview</code>。在 3D 面板订阅该通道。预览数据用于显示，部署点云和精确时序需另行核对。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>lidar/packets_parse/foxglove/mcap_add_lidar_points.py</code></footer>
+</div>
+</article>
+<article id="uwb-smoke" data-sensor="UWB" data-places="robot bench" data-summary="在线或独立台架冒烟测试" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-smoke</code></div>
+<h1>检查固件连接和测距</h1>
+<span class="location">机器人在线或隔离台架</span>
+<p>例行检查用 <code>online</code>，查看 Anchor、Tag 版本、连接、电量、测距帧率、字段完整性和当前故障。独立串口检查用 <code>standalone</code>，验证 Anchor 通信、重启恢复、心跳和 CRC。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p data-mode="robot"><strong>机器人在线检查</strong>，在完整仓库根目录运行以下命令。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 tools.py run uwb-smoke --mode online --ranging-duration 10 --output-dir /tmp/uwb_reports</code></pre>
+<p data-mode="robot">只复制 <code>uwb/smoke_test/</code> 时，在该目录改用下面的命令。</p>
+<pre data-lang="bash" data-mode="robot"><code>python3 uwb_smoke_test.py --mode online --ranging-duration 10 --output-dir /tmp/uwb_reports</code></pre>
+<p class="caution" data-mode="bench"><strong>仅用于隔离台架</strong>。下面这条命令会向串口发送指令并重启 Anchor。脚本不会自动停止或恢复生产服务，执行前确认目标设备和串口均已隔离。</p>
+<pre data-lang="bash" data-mode="bench"><code>python3 tools.py run uwb-smoke --mode standalone --serial-port /dev/ttyUSB0 \
+  --allow-device-control --output-dir /tmp/uwb_bench_reports</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>在线依赖已部署的 Aorta 服务和 <code>uwb/ranging</code>。最低帧率默认 18 Hz，可用 <code>--min-frame-rate</code> 覆盖。在线命令不会主动开启测距。串口模式需指定实际端口并允许控制。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端逐项结果和指定目录下的 <code>smoke_test_report_时间.json</code>。若采集前后均为 <code>CONNECTED</code> 且零帧，测距项跳过，整体检查不完整。前后均为 <code>RANGING</code> 却零帧，测距项失败。详见冒烟判定规则（<code>../uwb/smoke_test/README.md</code>）。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/smoke_test/uwb_smoke_test.py</code></footer>
+</div>
+</article>
+<article id="uwb-deploy" data-sensor="UWB" data-places="remote" data-summary="将 BLE 台架工具部署到指定 SSH 主机" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-deploy</code></div>
+<h1>从电脑部署 BLE 台架工具</h1>
+<span class="location">本地电脑发起，写入远端</span>
+<p>把 BLE 运行脚本和必要模块传到指定 Linux 主机，适合需要在新台架上准备环境时使用。已直接复制完整目录可跳过这步。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-deploy --host my-bench</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>本地可用的 <code>ssh</code>、<code>scp</code> 和有效 SSH 目标。把 <code>my-bench</code> 换成已配置的别名或 <code>用户@主机</code>。远端需有 Python、pip、tar、dbus-python 和 PyGObject，并能安装 pyserial。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>远端新建 <code>/tmp/uwb-bench-日期-时间/</code>，放入脚本、归档和 <code>deps/</code>。终端显示目标目录和 <a href="#uwb-ble"><code>uwb-ble</code></a> 的启动命令。使用 <code>--remote-dir</code> 可指定尚不存在的绝对路径。部署不会启动广播或测距。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/ble_tools/deploy.py</code></footer>
+</div>
+</article>
+<article id="uwb-ble" data-sensor="UWB" data-places="bench" data-summary="在隔离的 Linux 台架上启动 BLE 测距" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-ble</code></div>
+<h1>启动手机与模组的 BLE 测距台架</h1>
+<span class="location">隔离的 Linux 台架或机器人</span>
+<p>作为 BLE 外设与兼容的 iPhone Qorvo Nearby Interaction 应用建立会话，记录模组输出的测距数据。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p class="caution"><strong>会启动广播并发送串口配置</strong>。仅在确认串口已隔离后运行。使用完整仓库时在根目录运行以下命令。</p>
+<pre data-lang="bash"><code>python3 tools.py run uwb-ble --port /dev/ttyUSB0 --allow-device-control --csv-path logs/serial_a.csv</code></pre>
+<p>只复制 <code>uwb/ble_tools/</code> 时，在该目录改用下面的命令。</p>
+<pre data-lang="bash"><code>python3 run_uwb_ble.py --port /dev/ttyUSB0 --allow-device-control --csv-path logs/serial_a.csv</code></pre>
+<p>若用 <code>uwb-deploy</code> 部署，进入它打印的远端目录，改用下面一行加载该目录中的 pyserial。同样会启动广播并配置串口。</p>
+<pre data-lang="bash"><code>PYTHONPATH=.:deps bash start_uwb.sh --port /dev/ttyUSB0 --allow-device-control --csv-path logs/serial_a.csv</code></pre>
+<p>测完将两轮 CSV 分别复制到本地 <code>data/serial_a.csv</code> 和 <code>data/serial_b.csv</code>，供 <a href="#uwb-angle"><code>uwb-angle</code></a>、<a href="#uwb-angles"><code>uwb-angles</code></a> 和 <a href="#uwb-logs"><code>uwb-logs</code></a> 使用。</p>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>BlueZ、dbus-python、PyGObject、pyserial、蓝牙适配器、手机应用和独占串口。默认串口 <code>/dev/ttyS7</code>，波特率 115200。示例改用 USB 串口，请按接线替换。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端打印测距和帧率。示例写入 <code>logs/serial_a.csv</code> 和 <code>logs/serial_a.log</code>，下一轮请换新文件名。用 <code>Ctrl+C</code> 结束，<code>--no-csv</code> 可关闭记录。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/ble_tools/run_uwb_ble.py</code></footer>
+</div>
+</article>
+<article id="uwb-desai" data-sensor="UWB" data-places="bench" data-summary="读取德赛串口测距数据" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-desai</code></div>
+<h1>监听德赛模组串口</h1>
+<span class="location">连接模组的隔离台架或机器人</span>
+<p>被动查看已经在输出的德赛协议 <code>0xC5</code> 测距帧，检查 CRC、解析结果、距离、角度、俯仰角、置信度和 RSSI。不会发起手机 BLE 会话。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p>注意 <code>uwb/desai_ble/run_uwb_ble.py</code> 与 <a href="#uwb-ble"><code>uwb-ble</code></a> 的脚本同名。使用完整仓库时请从根目录按工具名启动。</p>
+<pre data-lang="bash"><code>python3 tools.py run uwb-desai --port /dev/ttyUSB0 --baudrate 115200 --duration 10</code></pre>
+<p>只复制 <code>uwb/desai_ble/</code> 时，在该目录改用下面的命令。</p>
+<pre data-lang="bash"><code>python3 run_uwb_ble.py --port /dev/ttyUSB0 --baudrate 115200 --duration 10</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>可独占读取的串口、波特率和监听时长。默认 <code>/dev/ttyS7</code>、115200、10 秒。即使只监听，也不能和正在使用串口的服务共用。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>终端逐帧提示和结束汇总，包括帧数、错误次数、时长和 FPS。没有自动生成 CSV，需阅读终端统计确认是否收到数据。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/desai_ble/run_uwb_ble.py</code></footer>
+</div>
+</article>
+<article id="uwb-angle" data-sensor="UWB" data-places="local" data-summary="详细分析单份串口 CSV 的角度" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-angle</code></div>
+<h1>分析一次测距的角度变化</h1>
+<span class="location">本地电脑</span>
+<p>寻找转向、遮挡或姿态变化时的最大角度跳变，查看变化时刻和角速度。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-angle data/serial_a.csv --output-dir output/angle</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>一份 <a href="#uwb-ble"><code>uwb-ble</code></a> 生成的串口 CSV，至少包含 <code>elapsed_s</code>、<code>angle_deg</code>、<code>distance_m</code>。至少两帧，总时长为正，时间不得倒退。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/angle/6_angle_detailed_analysis.png</code> 和终端分段统计。角度变化按最短方向计算，例如 359° 到 1° 的变化为 +2°。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/ble_tools/analyze_angle_test6.py</code></footer>
+</div>
+</article>
+<article id="uwb-angles" data-sensor="UWB" data-places="local" data-summary="对比多份串口 CSV 的角度" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-angles</code></div>
+<h1>对比多轮角度稳定性</h1>
+<span class="location">本地电脑</span>
+<p>比较不同手机姿态或安装条件下的角度波动，查看跨零数据的圆均值、圆标准差和最小覆盖弧。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-angles data/serial_a.csv data/serial_b.csv --output-dir output/angles</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>一份或多份 <a href="#uwb-ble"><code>uwb-ble</code></a> 生成的串口 CSV，至少含 <code>elapsed_s</code>、<code>angle_deg</code>。建议用不同文件名表示场景。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/angles/angle_stats_all.csv</code> 和三张角度、分布、角速度对比图。每帧绝对变化按小于 1°、1° 至不足 5°、至少 5° 分组。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/ble_tools/analyze_angle_all.py</code></footer>
+</div>
+</article>
+<article id="uwb-logs" data-sensor="UWB" data-places="local" data-summary="对比串口测距、帧率与信号" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-logs</code></div>
+<h1>对比串口距离和帧率</h1>
+<span class="location">本地电脑</span>
+<p>比较多轮测距的距离波动、帧率变化和长间隔，定位某一轮测距不稳定的时间段。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-logs data/serial_a.csv data/serial_b.csv --output-dir output/serial</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>一份或多份 <a href="#uwb-ble"><code>uwb-ble</code></a> 生成的台架 CSV，包含 <code>elapsed_s</code>、<code>angle_deg</code>、<code>distance_m</code>、<code>pitch_deg</code>、<code>fps</code>、<code>frame_gap_ms</code>。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/serial/summary_stats.csv</code> 和五张图。汇总表统计大于 200 ms 的间隔，趋势图按 3 秒滑窗内的实际时间计算帧率。长间隔原因需另查，见帧率口径（<code>../uwb/ble_tools/README_FPS_LOGGING.md</code>）。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/ble_tools/analyze_uwb_logs.py</code></footer>
+</div>
+</article>
+<article id="uwb-csv" data-sensor="UWB" data-places="local" data-summary="原样保留测距帧并导出归一化角度和 XY" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-csv</code></div>
+<h1>全量导出测距记录</h1>
+<span class="location">本地电脑</span>
+<p>需要保留全部可解码测距帧、另做统计或排查低置信度记录时使用。此入口不按距离或置信度过滤。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-csv data/uwb.mcap -o output/uwb/sample_corrected.csv</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含 <code>/uwb/data</code> 或 <code>uwb/ranging</code> 的 MCAP。可用 <code>--topic</code> 指定完整通道。消息需包含距离、角度、俯仰角及滤波后的距离和角度。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/uwb/sample_corrected.csv</code>，含时间、测距、置信度、原始与滤波 XY 等字段。角度归一化到 [0°, 360°)。<code>timestamp_ns</code> 优先取消息源时间，另保留 <code>publish_time_ns</code> 和 <code>log_time_ns</code>。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/truth_value_analysis/mcap_to_csv_cdr_correct.py</code></footer>
+</div>
+</article>
+<article id="uwb-clean" data-sensor="UWB" data-places="local" data-summary="按配置清洗测距帧，导出含 RSSI 统计的 CSV" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-clean</code></div>
+<h1>按条件筛选测距并汇总信号</h1>
+<span class="location">本地电脑</span>
+<p>过滤无效距离、低置信度帧，或为轨迹动画准备数据。默认逐行写出，适合大录包。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<p>示例将下面内容保存为 <code>data/clean.ini</code>。这里用 80 演示筛选规则，实际阈值按测试目的设置。直接用默认值时可去掉命令中的 <code>-c data/clean.ini</code>。</p>
+<pre data-lang="ini"><code>[parse]
+topic = /uwb/data
+
+[clean]
+min_distance_m = 0
+max_distance_m = 50
+pos_confidence_min = 80
+drop_zero_distance = true
+angle_normalize = true</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run uwb-clean data/uwb.mcap -c data/clean.ini -o output/uwb/clean.csv</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>测距 MCAP，可选 INI。默认距离范围 0 至 50 m，置信度阈值为 0 时不按置信度筛选。正阈值会排除置信度缺失和低于阈值的帧。命令行 <code>--topic</code> 优先于配置。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/uwb/clean.csv</code>，含筛选后的测距、两组 XY、估算高度 <code>z_m_est</code> 和 RSSI 统计。没有有效帧时会报错，并保留原有输出文件。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/mcap_tools/vis_ansys/mcap_to_csv.py</code></footer>
+</div>
+</article>
+<article id="uwb-derive" data-sensor="UWB" data-places="local" data-summary="向 MCAP 副本追加测距衍生通道" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-derive</code></div>
+<h1>给录包追加距离和角度加速度</h1>
+<span class="location">本地电脑</span>
+<p>在 Foxglove 中把距离、方向突变与其他传感器事件放到同一时间轴上观察。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-derive data/uwb.mcap output/uwb/derived.mcap</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>测距 MCAP 和一个尚不存在的输出文件。至少需要三条时间递增的有效测距样本。优先使用消息源时间，缺失时用发布时间。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/uwb/derived.mcap</code> 保留原记录，并在 <code>/uwb/derived/</code> 下增加 <code>dist_accel</code>、<code>angle_accel_raw</code>、<code>angle_accel_filtered</code>。距离使用滤波值，单位为输入距离单位每平方秒，角加速度为 °/s²。差分会放大噪声，不能直接当作 IMU 测量。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/rosbag_tools/uwb.py</code></footer>
+</div>
+</article>
+<article id="uwb-plot" data-sensor="UWB" data-places="local" data-summary="绘制测距 CSV 的二维或三维轨迹" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-plot</code></div>
+<h1>绘制二维或三维轨迹</h1>
+<span class="location">本地电脑</span>
+<p>快速检查轨迹偏移、离群点和活动范围。只需一张静态图时用这个入口。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-plot output/uwb/clean.csv --mode 2d --x-col raw_x_m --y-col raw_y_m -o output/uwb/xy.png</code></pre>
+<pre data-lang="bash"><code>python3 tools.py run uwb-plot output/uwb/clean.csv --mode 3d -o output/uwb/xyz.png</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含完整 XY 列的 CSV，可以使用 <a href="#uwb-csv"><code>uwb-csv</code></a> 或 <a href="#uwb-clean"><code>uwb-clean</code></a> 的结果。用 <code>--x-col</code> 和 <code>--y-col</code> 成对指定坐标。三维模式还需要 <code>pitch</code>（度）和相应距离（米）。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd>示例生成原始 XY 散点图和带估算高度的三维图。省略 <code>-o</code> 会打开窗口。高度按距离乘俯仰角正弦估算。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/visualization/plot_uwb_csv.py</code></footer>
+</div>
+</article>
+<article id="uwb-animation" data-sensor="UWB" data-places="local" data-summary="绘制轨迹图或动画" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-animation</code></div>
+<h1>对照原始与滤波轨迹动画</h1>
+<span class="location">本地电脑</span>
+<p>观察转弯、跳点或遮挡恢复前后，两条轨迹的差异。每行生成一帧，长记录建议先选短片段。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-animation output/uwb/clean.csv -o output/trajectory --fps 20 --px-width 480 --px-height 480</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>含 <code>raw_x_m</code>、<code>raw_y_m</code>、<code>filtered_x_m</code>、<code>filtered_y_m</code> 四列有限数值的 CSV，示例文件来自 <a href="#uwb-clean"><code>uwb-clean</code></a>。<code>--fps</code> 控制播放速度，不能还原不等间隔的采样时间。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/trajectory/trajectory_raw_vs_filtered.png</code> 和 <code>trajectory_anim.gif</code>。默认保存两种文件，加 <code>--animate</code> 会另外显示交互窗口。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/mcap_tools/vis_ansys/visualization.py</code></footer>
+</div>
+</article>
+<article id="uwb-report" data-sensor="UWB" data-places="local" data-summary="按历史版本标签对比测距分布和轨迹" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-report</code></div>
+<h1>按历史版本标签对比测距</h1>
+<span class="location">本地电脑</span>
+<p>对比多批测距的距离分布、角度圆统计和滤波轨迹。没有外部真值时可先观察分布变化。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-report output/uwb/sample_corrected.csv --output-dir output/versions</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>一份由 <a href="#uwb-csv"><code>uwb-csv</code></a> 导出的完整测距 CSV，或递归查找 <code>*_corrected.csv</code> 的目录。路径里明确的 <code>007</code>、<code>062</code> 等历史标签用于分组，无法唯一识别时归到 <code>unknown</code>。标签不能证明实际固件版本。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/versions/uwb_analysis_report_latest.md</code> 和 <code>charts/</code> 下的分组图表。同时有 007 与 062 数据才生成跨版本对比图，<code>--animate</code> 可另存轨迹 GIF。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/mcap_tools/uwb_data_b1_b2_compare/uwb_analysis_visualization_latest.py</code></footer>
+</div>
+</article>
+<article id="uwb-batch" data-sensor="UWB" data-places="local" data-summary="批量计算距离、角度和高度偏差" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-batch</code></div>
+<h1>批量计算距离角度和高度偏差</h1>
+<span class="location">本地电脑</span>
+<p>快速汇总一批已知摆放位置的测距数据，查看每一帧的测量值减真值以及整体误差分布。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-batch data/bench --output-dir output/batch</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>data/bench/</code> 第一层的 MCAP，按 <code>距离_角度_高度_序号.mcap</code> 命名。例如 <code>100_30_25_0.mcap</code> 表示 100 cm、30°、25 cm、序号 0。测量值优先使用滤波值，角度取最短有符号差，高度由测距与俯仰角估算。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/batch/</code> 中的 <code>uwb_all_data_with_diffs.csv</code>、<code>uwb_diff_stats_summary.csv</code>、<code>uwb_analysis_report.md</code> 和 <code>charts/</code>。距离、高度偏差用厘米，角度偏差用度。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/mcap_tools/uwb_data_b1_b2_compare/batch_mcap_analysis.py</code></footer>
+</div>
+</article>
+<article id="uwb-truth" data-sensor="UWB" data-places="local" data-summary="按文件名真值生成精度报告" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-truth</code></div>
+<h1>按高度筛选并生成逐文件真值报告</h1>
+<span class="location">本地电脑</span>
+<p>需要按高度拆分测试、追溯单个录包、统计异常比例或交付整体报告时使用。重点评估距离和角度，高度作为筛选条件。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-truth -s data/bench --recursive --filter-height 0 --output-dir output/truth</code></pre>
+<p class="caution"><code>--clean</code> 会删除输出目录中已有的 <code>raw_data/</code>，常规分析可省略。真值接近零时相对误差会很大，建议同时查看米和度表示的绝对差。详见真值报告说明（<code>../uwb/truth_value_analysis/README.md</code>）。</p>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>录包按 <a href="#uwb-batch"><code>uwb-batch</code></a> 的 <code>距离_角度_高度_序号.mcap</code> 命名。<code>-s</code> 可重复指定目录。<code>--filter-height 0</code> 只选高度为 0 cm 的样本，删除此选项可分析全部高度。<code>--distance-unit</code> 指测量数据的单位，默认米，文件名距离仍按厘米解析。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/truth/raw_data/</code> 保存录包副本，<code>processed_results/</code> 下有 <code>per_file_stats/</code>、<code>accuracy_reports/</code>、<code>overall/overall_summary.pdf</code> 及汇总 CSV。输出目录应独立于输入目录，并预留副本空间。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/truth_value_analysis/uwb_analysis_pipeline.py</code></footer>
+</div>
+</article>
+<article id="uwb-vendors" data-sensor="UWB" data-places="local" data-summary="按历史场景对比供应商数据" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-vendors</code></div>
+<h1>比较飞睿和全迹数据</h1>
+<span class="location">本地电脑</span>
+<p>复用历史台架方案，对照静态、遮挡、动态场景表现。运行前先确认两家数据覆盖相同场景。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-vendors --data-dir data/vendors --output-dir output/vendors</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd><code>data/vendors/</code> 下的 <code>feirui_test/</code> 和 <code>quanji_test/</code>，静态和遮挡场景按完整文件名匹配，具体名称见场景加载代码（<code>../uwb/vendor_compare/uwb_data_analyzer.py</code>）。飞睿常用列有 <code>timestamp</code>、<code>distance_cm</code>、<code>azimuth_deg</code>，全迹常用列有 <code>时间</code>、<code>原始角度</code>、<code>车中心距离</code>。该流程固定给全迹方位角加 60°，需先核实安装方式。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/vendors/analysis_results.json</code>、<code>analysis_report.txt</code> 和对比图。终端会显示实际加载的测试名称和行数。单组动态轨迹图另写在输入目录的上一级，本例为 <code>data/analysis_results/dynamic_trajectory_场景名.png</code>。即使加了 <code>--no-plots</code>，动态分析仍会写这组图。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/vendor_compare/main_analysis.py</code></footer>
+</div>
+</article>
+<article id="uwb-static" data-sensor="UWB" data-places="local" data-summary="复核全迹 1.2 m 静态样本" hidden>
+<header class="intro">
+<div class="meta"><span>UWB</span> / <code>uwb-static</code></div>
+<h1>复核全迹静态记录</h1>
+<span class="location">本地电脑</span>
+<p>单独检查全迹 1.2 m 静态场景的原始角度、距离和时间列，排查与供应商对比报告的差异。这里查看未叠加安装偏移的原始角度。</p>
+</header>
+<div class="body">
+<h2><svg><use href="#terminal"/></svg>运行命令</h2>
+<pre data-lang="bash"><code>python3 tools.py run uwb-static data/quanji_1_2m.csv --original-json output/vendors/analysis_results.json \
+  --output-dir output/recheck</code></pre>
+<dl>
+<dt><svg><use href="#input"/></svg>输入</dt><dd>全迹原始 CSV，保留 <code>原始角度</code>、<code>车中心距离</code> 等列。可用 <code>--original-json</code> 指向 <a href="#uwb-vendors"><code>uwb-vendors</code></a> 的 JSON 结果做对照。没有对比报告时省略该选项及其路径。</dd>
+<dt><svg><use href="#output"/></svg>输出</dt><dd><code>output/recheck/quanji_1_2m_static_recheck.json</code> 和 <code>output/recheck/plots/</code> 下的分布图、可用时间序列图。</dd>
+</dl>
+<footer><svg><use href="#source"/></svg>入口脚本 <code>uwb/vendor_compare/verify_quanji_1_2m_static.py</code></footer>
+</div>
+</article>
+<!-- END generated guide -->
+    </section>
+  </div>
+</main>
+<dialog aria-labelledby="help-heading">
+  <header><h2 id="help-heading"><svg><use href="#book"/></svg>使用说明</h2><button aria-label="关闭说明"><svg><use href="#close"/></svg></button></header>
+  <div class="help-body">
+    <p>本页可单独离线使用。按 <kbd>/</kbd> 搜索，多个关键词用空格分开。运行位置按实际用途筛选，同一工具可能支持多种环境。串口直连请选「隔离台架」，从电脑向设备传送文件请选「远程部署」。</p>
+    <p>复制只会把示例放入剪贴板。运行前请在对应设备的终端中检查目录、文件名、话题和串口。执行命令仍需工具代码、依赖和相应设备。</p>
+  </div>
+</dialog>
+<div id="feedback" role="status"></div>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+function icon(name, className) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', '#' + name);
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) svg.classList.add(className);
+  svg.append(use);
+  return svg;
+}
+const sensors = {
+  '': ['grid', '#365cdf', '#edf3ff'],
+  '通用工具': ['toolbox', '#52698b', '#eef2f8'],
+  '相机与 ISP': ['camera', '#326ee5', '#e8f1ff'],
+  'IMU': ['chip', '#8a50d4', '#f2eaff'],
+  '红外': ['ir', '#dd5251', '#ffebea'],
+  '激光雷达': ['lidar', '#078b81', '#def7f4'],
+  'UWB': ['uwb', '#ce7418', '#fff1db']
+};
+const labels = {local:'本地', robot:'机器人', bench:'台架', remote:'远程部署',
+                'local robot':'本地 / 机器人', 'robot bench':'机器人 / 台架'};
+const sensor = $('#sensor'), place = $('#place'), query = $('#query');
+const list = $('#list'), detail = $('.detail'), help = $('dialog');
+const mobile = matchMedia('(max-width:800px)');
+const normalize = text => text.normalize('NFKC').toLowerCase().trim();
+const tools = Array.from(document.querySelectorAll('article'), article => {
+  const {id, dataset: {sensor, places, summary}} = article;
+  const title = article.querySelector('h1').textContent;
+  const index = normalize([title, id, sensor, summary, article.textContent].join(' '));
+  const kind = places.includes(' ') ? 'mixed' : places;
+  const location = article.querySelector('.location');
+  location.dataset.place = kind;
+  location.prepend(icon(kind));
+  article.querySelector('.intro').append(icon('art-' + sensors[sensor][0], 'art'));
+  const row = element('button', '', 'row');
+  const name = element('span', title);
+  name.append(element('code', id));
+  const badge = element('small', labels[places]);
+  badge.dataset.place = kind;
+  badge.prepend(icon(kind));
+  row.setAttribute('aria-label', [title, id, labels[places]].join(' '));
+  row.append(name, badge);
+  row.addEventListener('click', () => openTool(id));
+  return {id, title:normalize(title), sensor, places:places.split(' '), article, index, row};
+});
+for (const [key, [symbol, color, tint]] of Object.entries(sensors)) {
+  const total = tools.filter(t => !key || t.sensor === key).length;
+  const label = key || '全部工具';
+  sensor.add(new Option(label, key));
+  const button = element('button');
+  button.value = key;
+  button.style.setProperty('--tone', color);
+  button.style.setProperty('--tint', tint);
+  const caption = element('span', label);
+  caption.append(element('small', total + ' 个工具'));
+  button.append(icon(symbol), caption);
+  button.addEventListener('click', () => {sensor.value = key; filter();});
+  $('#sensors').append(button);
+}
+let selected, matches;
+function show(tool, reading) {
+  if (selected) {
+    selected.article.hidden = true;
+    selected.row.removeAttribute('aria-current');
+  }
+  selected = tool;
+  detail.hidden = !tool;
+  document.body.classList.toggle('reading', Boolean(tool && reading));
+  if (!tool) return;
+  tool.article.hidden = false;
+  for (const part of tool.article.querySelectorAll('[data-mode]'))
+    part.hidden = !!place.value && part.dataset.mode !== place.value;
+  tool.row.setAttribute('aria-current', 'true');
+  detail.scrollTop = 0;
+  if (reading && mobile.matches) $('#back').focus({preventScroll:true});
+  if (reading && !mobile.matches) tool.row.scrollIntoView({block:'nearest'});
+}
+function openTool(id) {
+  const tool = tools.find(t => t.id === id);
+  if (!tool) return;
+  // Cross-references can point outside the current search or sensor.
+  if (!matches.includes(tool)) reset();
+  if (location.hash !== '#' + id) history.pushState(null, '', '#' + id);
+  show(tool, true);
+}
+function filter(event) {
+  const text = normalize(query.value);
+  const words = text.split(/\s+/);
+  const rank = t => t.id === text ? 0 : t.id.startsWith(text) ? 1 : t.title.includes(text) ? 2 : 3;
+  matches = tools.filter(t => (!sensor.value || t.sensor === sensor.value) &&
+    (!place.value || t.places.includes(place.value)) && words.every(w => t.index.includes(w)));
+  if (text) matches.sort((a,b) => rank(a) - rank(b));
+  for (const button of $('#sensors').children)
+    button.setAttribute('aria-pressed', button.value === sensor.value);
+  place.parentElement.classList.toggle('active', !!place.value);
+  sensor.parentElement.classList.toggle('active', !!sensor.value);
+  $('#clear').hidden = !query.value;
+  $('.search kbd').hidden = !!query.value;
+  $('#count').textContent = matches.length;
+  $('#empty').hidden = matches.length > 0;
+  $('.workspace').classList.toggle('no-results', !matches.length);
+  list.replaceChildren(...matches.map(t => t.row));
+  list.scrollTop = 0;
+  // Keep a dual-mode tool open when switching between a capture and a recording.
+  const keep = event?.target === place && matches.includes(selected);
+  show(keep ? selected : matches[0], false);
+  if (keep) selected.row.scrollIntoView({block:'nearest'});
+  if (location.hash) history.replaceState(null, '', location.href.split('#')[0]);
+}
+function reset() {
+  sensor.value = place.value = query.value = '';
+  filter();
+}
+sensor.onchange = place.onchange = query.oninput = filter;
+$('#clear').onclick = () => {query.value = ''; filter(); query.focus();};
+$('#reset').onclick = () => {reset(); query.focus();};
+$('#back').onclick = () => {
+  history.replaceState(null, '', location.href.split('#')[0]);
+  document.body.classList.remove('reading');
+  selected.row.focus();
+};
+window.onpopstate = () => {
+  if (location.hash) openTool(location.hash.slice(1));
+  else document.body.classList.remove('reading');
+};
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (link) {
+    event.preventDefault();
+    if (help.open) help.close();
+    openTool(link.hash.slice(1));
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.isComposing || help.open || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === '/' && event.target !== query) {
+    event.preventDefault();
+    document.body.classList.remove('reading');
+    query.focus();
+    query.select();
+  } else if (event.key === 'Enter' && event.target === query && matches.length) {
+    openTool(matches[0].id);
+    if (!mobile.matches) detail.focus();
+  } else if (event.key === 'Escape' && mobile.matches && document.body.classList.contains('reading')) {
+    $('#back').click();
+  }
+});
+$('.help-body').append($('#instructions'));
+$('#instructions').hidden = false;
+$('#help').onclick = () => {help.showModal(); $('.help-body').scrollTop = 0;};
+$('dialog button').onclick = () => help.close();
+
+let messageTimer;
+async function copyText(code) {
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    return true;
+  } catch {
+    // Some browsers restrict Clipboard API access under file://. Leave the
+    // original command selected for manual copy if both mechanisms are denied.
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    try {
+      if (document.execCommand('copy')) {
+        selection.removeAllRanges();
+        return true;
+      }
+    } catch { /* Keep the selection. */ }
+    return false;
+  }
+}
+function decorate(pre) {
+  const code = pre.firstElementChild;
+  const text = code.textContent;
+  const shell = pre.dataset.lang === 'bash';
+  const block = element('div', '', 'snippet');
+  if (pre.dataset.mode) {
+    block.dataset.mode = pre.dataset.mode;
+    delete pre.dataset.mode;
+  }
+  const bar = element('div', '', 'snippet-head');
+  const copy = element('button', '', 'copy');
+  const label = shell ? '复制命令' : '复制配置';
+  let caption = pre.dataset.lang.toUpperCase() + ' 配置';
+  if (shell) {
+    const cwd = text.startsWith('python3 tools.py') ? '仓库根目录' :
+                text.startsWith('PYTHONPATH=') ? '远端部署目录' :
+                pre.closest('#instructions') ? '环境准备' : '独立工具目录';
+    caption = 'Bash  ·  ' + cwd;
+    code.replaceChildren(...text.split(/(^python3\b|\s--?[\w-]+)/g).map((token,i) =>
+      i % 2 ? element('span', token, token === 'python3' ? 'shell' : 'option') : token));
+  }
+  copy.append(icon('copy'), label);
+  let timer;
+  copy.onclick = async () => {
+    const success = await copyText(code);
+    copy.classList.toggle('done', success);
+    copy.replaceChildren(icon(success ? 'check' : 'copy'), success ? '已复制' : '请手动复制');
+    const feedback = $('#feedback');
+    (help.open ? help : document.body).append(feedback);
+    feedback.textContent = success ? '已复制到剪贴板' : '内容已选中，请按 ⌘C 或 Ctrl+C 复制';
+    clearTimeout(messageTimer);
+    messageTimer = setTimeout(() => feedback.textContent = '', success ? 1600 : 4500);
+    clearTimeout(timer);
+    timer = setTimeout(() => {copy.classList.remove('done'); copy.replaceChildren(icon('copy'), label);}, 2200);
+  };
+  bar.append(caption, copy);
+  pre.replaceWith(block);
+  block.append(bar, pre);
+}
+document.querySelectorAll('pre').forEach(decorate);
+const initial = location.hash.slice(1);
+filter();
+if (initial) openTool(initial);
+</script>
+</body>
+</html>

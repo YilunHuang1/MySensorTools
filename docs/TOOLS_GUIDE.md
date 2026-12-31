@@ -1,5 +1,7 @@
 # MySensorTools 中文使用手册
 
+需要筛选工具或复制命令时，可直接双击本地 [TOOLS_GUIDE.html](TOOLS_GUIDE.html)。在 GitHub 上请先下载该文件。网页可单独离线使用，运行命令仍需要对应的脚本和环境。
+
 本手册覆盖[工具清单](../tools.json)中的 43 个命令。先按手里的数据或要做的检查选工具，再看每节第一行的运行位置。首次使用请先看[运行位置和环境准备](#先选运行位置)。点击脚本路径可查看源码，用 `Ctrl+F` 或 `⌘F` 可直接搜命令名、话题名或输出文件名。
 
 ## 按传感器查找
@@ -63,7 +65,7 @@ python3 -m pip install -r requirements.txt
 python3 uwb_smoke_test.py --help
 ```
 
-本手册统一给出从仓库根目录运行的命令。只复制目录时，把 `python3 tools.py run 工具名` 换成 `python3 入口脚本.py`，后面的参数保持原样。每节顶部的源码链接给出了入口路径。雷达序号检查需保留 `scripts/check_sequence.py` 的相对子目录。直接运行脚本时请带上示例参数，查看帮助时显式加 `--help`。自动显示帮助是仓库入口提供的功能。
+本手册统一给出从仓库根目录运行的命令。只复制目录时，把 `python3 tools.py run 工具名` 换成 `python3 入口脚本.py`，后面的参数保持原样。Markdown 手册每节顶部和离线网页详情底部都标有脚本路径。雷达序号检查需保留 `scripts/check_sequence.py` 的相对子目录。直接运行脚本时请带上示例参数，查看帮助时显式加 `--help`。自动显示帮助是仓库入口提供的功能。
 
 在线工具优先使用部署环境里的 `aorta`、`aorta-record`，也会查找 `/app/aorta/bin`。如存在 `/app/script/env.sh`，调用时会加载它。特殊部署可通过 `AORTA_ENV_SCRIPT`、`AORTA_CLI`、`AORTA_RECORDER` 指定路径。根据实际话题可见性选择 X5 或 S100 等板卡，保留设备已部署的会话配置。
 
@@ -161,7 +163,7 @@ python3 tools.py run camera-fisheye data/fisheye.yaml -o output/fisheye
 
 - **功能与场景**　手里还没有标定文件时，先确认图像处理环境可用，熟悉掩膜和网格图的样子。
 - **输入**　使用脚本内置的历史 CAM0、CAM1 参数，只需指定输出目录。
-- **输出**　`output/demo/` 下的 `CAM0_mask.png`、`CAM0_grid.png` 及 CAM1 的对应两图。请用上面的实测标定入口评估当前设备。
+- **输出**　`output/demo/` 下的 `CAM0_mask.png`、`CAM0_grid.png` 及 CAM1 的对应两图。评估当前设备时请用 [`camera-ring`](#camera-ring-查看针孔镜头去畸变区域) 或 [`camera-fisheye`](#camera-fisheye-查看鱼眼镜头去畸变区域) 读取实测标定。
 
 ```bash
 python3 tools.py run camera-demo --output-dir output/demo
@@ -521,7 +523,7 @@ python3 run_uwb_ble.py --port /dev/ttyUSB0 --allow-device-control --csv-path log
 PYTHONPATH=.:deps bash start_uwb.sh --port /dev/ttyUSB0 --allow-device-control --csv-path logs/serial_a.csv
 ```
 
-测完将两轮 CSV 分别复制到本地 `data/serial_a.csv` 和 `data/serial_b.csv`，供下方脚本使用。
+测完将两轮 CSV 分别复制到本地 `data/serial_a.csv` 和 `data/serial_b.csv`，供 [`uwb-angle`](#uwb-angle-分析一次测距的角度变化)、[`uwb-angles`](#uwb-angles-对比多轮角度稳定性) 和 [`uwb-logs`](#uwb-logs-对比串口距离和帧率) 使用。
 
 ### uwb-desai 监听德赛模组串口
 
@@ -708,7 +710,7 @@ python3 tools.py run uwb-vendors --data-dir data/vendors --output-dir output/ven
 
 **本地电脑** · [`uwb/vendor_compare/verify_quanji_1_2m_static.py`](../uwb/vendor_compare/verify_quanji_1_2m_static.py) · [回到索引](#按传感器查找)
 
-- **功能与场景**　单独检查全迹 1.2 m 静态场景的原始角度、距离和时间列，排查与上一节对比报告的差异。这里查看未叠加安装偏移的原始角度。
+- **功能与场景**　单独检查全迹 1.2 m 静态场景的原始角度、距离和时间列，排查与供应商对比报告的差异。这里查看未叠加安装偏移的原始角度。
 - **输入**　全迹原始 CSV，保留 `原始角度`、`车中心距离` 等列。可用 `--original-json` 指向 [`uwb-vendors`](#uwb-vendors-比较飞睿和全迹数据) 的 JSON 结果做对照。没有对比报告时省略该选项及其路径。
 - **输出**　`output/recheck/quanji_1_2m_static_recheck.json` 和 `output/recheck/plots/` 下的分布图、可用时间序列图。
 
